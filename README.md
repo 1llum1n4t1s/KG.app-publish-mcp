@@ -8,7 +8,7 @@ A unified [MCP (Model Context Protocol)](https://modelcontextprotocol.io) server
 
 ## When to Use
 
-Requires **Bun 1.4.4 or later**. Install or upgrade Bun before running or updating the server.
+Requires **Bun 1.4.5 or later**. Install or upgrade Bun before running or updating the server.
 
 Use this MCP when you need to:
 

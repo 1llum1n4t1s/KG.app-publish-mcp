@@ -8,7 +8,7 @@ Ein einheitlicher [MCP-Server (Model Context Protocol)](https://modelcontextprot
 
 ## Einsatzszenarien
 
-Erfordert **Bun 1.4.4 oder neuer**. Installieren oder aktualisieren Sie Bun, bevor Sie den Server ausführen oder aktualisieren.
+Erfordert **Bun 1.4.5 oder neuer**. Installieren oder aktualisieren Sie Bun, bevor Sie den Server ausführen oder aktualisieren.
 
 Verwenden Sie diesen MCP, wenn Sie Folgendes tun möchten:
 

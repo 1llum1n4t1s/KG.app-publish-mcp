@@ -30,7 +30,7 @@ This repository provides the `@kagayoi/app-publish-mcp` stdio MCP server. Read
 
 - Use Bun with the committed `bun.lock` (text lockfile, the source of truth for
   dependencies; do not manage `package-lock.json`) and preserve the
-  `package.json` engine requirement (`bun >=1.4.4`). The product runs only on
+  `package.json` engine requirement (`bun >=1.4.5`). The product runs only on
   Bun: users start it with `bun x --bun @kagayoi/app-publish-mcp@latest`, and the
   CLI shebang is `#!/usr/bin/env bun`. Node.js and `npx` are not supported. Source is
   strict ESM TypeScript; generated `dist/` files remain untracked.

@@ -8,7 +8,7 @@ Un serveur [MCP (Model Context Protocol)](https://modelcontextprotocol.io) unifi
 
 ## Cas d'usage
 
-Nécessite **Bun 1.4.4 ou version ultérieure**. Installez ou mettez à jour Bun avant d'exécuter ou de mettre à jour le serveur.
+Nécessite **Bun 1.4.5 ou version ultérieure**. Installez ou mettez à jour Bun avant d'exécuter ou de mettre à jour le serveur.
 
 Utilisez ce MCP lorsque vous devez :
 

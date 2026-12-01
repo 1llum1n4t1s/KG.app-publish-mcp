@@ -4,7 +4,7 @@
 
 ## Install
 
-Requires Bun 1.4.4 or later.
+Requires Bun 1.4.5 or later.
 
 ```json
 {
