@@ -33,8 +33,8 @@ jobs:
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/bun.zip"
-          curl --fail --location --retry 3 --output "$archive" https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-linux-x64-baseline.zip
-          echo 'e0446eb55995772eb9894bebae9a6be368d985a8b9271ee124486f9946eedd76  '"$archive" | sha256sum --check
+          curl --fail --location --retry 3 --output "$archive" https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-baseline.zip
+          echo 'dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463  '"$archive" | sha256sum --check
           unzip -q "$archive" -d "$RUNNER_TEMP/bun"
           echo "$RUNNER_TEMP/bun/bun-linux-x64-baseline" >> "$GITHUB_PATH"
       - name: Install locked dependencies

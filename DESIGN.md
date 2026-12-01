@@ -115,7 +115,7 @@ fields, version consistency and the archive SHA-512. Publication uses that same
 verified tarball rather than repacking the working tree.
 
 The workflow checks out the exact release commit with native git and a temporary
-HTTP authorization header. The workflow downloads the official Bun 1.4.4 Linux
+HTTP authorization header. The workflow downloads the official Bun 1.4.5 Linux
 archive and checks its pinned SHA-256 before installation. Checkout and
 toolchain setup do not use Node-based Actions. `bun.lock` (text lockfile) is the
 dependency source; `package-lock.json` is no longer maintained.

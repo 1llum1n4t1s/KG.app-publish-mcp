@@ -34,7 +34,7 @@ This repository provides the `@kagayoi/app-publish-mcp` stdio MCP server. Read
   Bun: users start it with `bun x --bun @kagayoi/app-publish-mcp@latest`, and the
   CLI shebang is `#!/usr/bin/env bun`. Node.js and `npx` are not supported. Source is
   strict ESM TypeScript; generated `dist/` files remain untracked.
-  Dependency validation and the publication workflow both use Bun 1.4.4.
+  Dependency validation and the publication workflow both use Bun 1.4.5.
 - Keep MCP stdout reserved for protocol traffic. Send startup and diagnostic
   messages to stderr.
 - Add platform operations as `ToolDef` entries and include them in the matching
