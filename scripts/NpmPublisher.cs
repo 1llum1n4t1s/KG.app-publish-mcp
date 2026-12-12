@@ -251,8 +251,8 @@ namespace Kagayoi.Npm
     }
     internal sealed class NativeSigner : ISigner
     {
-        internal const string CosignSha256 = "424E2C97D0B45FD7A6B608A87F090F35633F4C23ECE5F092D48BBA11AAF4BBFA";
-        internal const string ReleaseUrl = "https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64";
+        internal const string CosignSha256 = "318A99ADE4156A0C4113AA983B46C0A0830FA7896A096C63121EE47B610A94C6";
+        internal const string ReleaseUrl = "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64";
         private readonly HttpClient download;
         private readonly ICommandRunner runner;
         private readonly string expectedSha256;
