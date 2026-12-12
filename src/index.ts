@@ -80,7 +80,8 @@ function registerTools<C>(
   formatResult: (result: any) => any = result => result,
 ): void {
   for (const tool of tools) {
-    target.tool(tool.name, tool.description, tool.schema.shape, async (args: any) => {
+    // 完全な ZodObject を渡す（.shape だと SDK が作り直し、superRefine の相互制約が MCP 経由で落ちる）。
+    target.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema }, async (args: any) => {
       if (!client) {
         return {
           content: [{ type: 'text' as const, text: notConfiguredText }],
@@ -113,13 +114,15 @@ registerTools(server, googleTools, googleClient, GOOGLE_NOT_CONFIGURED_MESSAGE, 
 
 // ── Prompts ──
 
-server.prompt(
+server.registerPrompt(
   'app_release_checklist',
-  'Guided checklist for releasing an app update on iOS and/or Android. Walks through each step from version creation to submission.',
   {
-    platform: z.enum(['ios', 'android', 'both']).describe('Target platform(s) for the release'),
-    appId: z.string().describe('App ID (Apple App ID or Android package name)'),
-    version: z.string().describe('Version string to release (e.g. 1.2.0)'),
+    description: 'Guided checklist for releasing an app update on iOS and/or Android. Walks through each step from version creation to submission.',
+    argsSchema: {
+      platform: z.enum(['ios', 'android', 'both']).describe('Target platform(s) for the release'),
+      appId: z.string().describe('App ID (Apple App ID or Android package name)'),
+      version: z.string().describe('Version string to release (e.g. 1.2.0)'),
+    },
   },
   ({ platform, appId, version }) => ({
     messages: [
@@ -163,12 +166,14 @@ server.prompt(
   }),
 );
 
-server.prompt(
+server.registerPrompt(
   'app_store_optimization',
-  'App Store Optimization (ASO) review — analyzes current listing metadata and provides actionable improvement recommendations for both iOS and Android.',
   {
-    platform: z.enum(['ios', 'android']).describe('Which platform to review'),
-    appId: z.string().describe('App ID (Apple App ID) or Android package name'),
+    description: 'App Store Optimization (ASO) review — analyzes current listing metadata and provides actionable improvement recommendations for both iOS and Android.',
+    argsSchema: {
+      platform: z.enum(['ios', 'android']).describe('Which platform to review'),
+      appId: z.string().describe('App ID (Apple App ID) or Android package name'),
+    },
   },
   ({ platform, appId }) => ({
     messages: [
@@ -215,7 +220,7 @@ server.prompt(
 
 // ── Resources ──
 
-server.resource(
+server.registerResource(
   'config',
   'app-publish://config',
   {
@@ -257,7 +262,7 @@ server.resource(
   },
 );
 
-server.resource(
+server.registerResource(
   'supported-platforms',
   'app-publish://supported-platforms',
   {
@@ -313,30 +318,34 @@ export function createSandboxServer() {
 
   // Smithery のスキャン用に、全ツールを固定応答 'sandbox' で登録する（順序は Apple → Google）
   for (const tool of [...appleTools, ...googleTools]) {
-    sandbox.tool(tool.name, tool.description, tool.schema.shape, async () => {
+    sandbox.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema }, async () => {
       return { content: [{ type: 'text' as const, text: 'sandbox' }] };
     });
   }
 
-  sandbox.prompt(
+  sandbox.registerPrompt(
     'app_release_checklist',
-    'Guided checklist for releasing an app update on iOS and/or Android.',
     {
-      platform: z.enum(['ios', 'android', 'both']).describe('Target platform(s)'),
-      appId: z.string().describe('App ID'),
-      version: z.string().describe('Version string'),
+      description: 'Guided checklist for releasing an app update on iOS and/or Android.',
+      argsSchema: {
+        platform: z.enum(['ios', 'android', 'both']).describe('Target platform(s)'),
+        appId: z.string().describe('App ID'),
+        version: z.string().describe('Version string'),
+      },
     },
     ({ platform, appId, version }) => ({
       messages: [{ role: 'user' as const, content: { type: 'text' as const, text: `Release ${version} for ${appId} on ${platform}.` } }],
     }),
   );
 
-  sandbox.prompt(
+  sandbox.registerPrompt(
     'app_store_optimization',
-    'App Store Optimization (ASO) review.',
     {
-      platform: z.enum(['ios', 'android']).describe('Which platform to review'),
-      appId: z.string().describe('App ID or package name'),
+      description: 'App Store Optimization (ASO) review.',
+      argsSchema: {
+        platform: z.enum(['ios', 'android']).describe('Which platform to review'),
+        appId: z.string().describe('App ID or package name'),
+      },
     },
     ({ platform, appId }) => ({
       messages: [{ role: 'user' as const, content: { type: 'text' as const, text: `ASO audit for ${appId} on ${platform}.` } }],

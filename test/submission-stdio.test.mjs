@@ -176,3 +176,54 @@ test('ビルド済みstdio: 審査用アカウントのパスワードを会話�
     await transport.close();
   }
 });
+
+test('ビルド済みstdio: MCP経由でもGoogleツールの相互制約を検証する', { timeout: 30_000 }, async () => {
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ['--import', preload('./fixtures/apple-redact.mjs'),
+      fileURLToPath(new URL('../dist/cli.js', import.meta.url))],
+    env: {
+      APP_PUBLISH_MCP_LANGUAGE: 'en', APPLE_KEY_ID: 'fixture', APPLE_ISSUER_ID: 'fixture', APPLE_P8_PATH: 'unused-fixture-key',
+      GOOGLE_CLIENT_ID: 'fixture', GOOGLE_CLIENT_SECRET: 'fixture', GOOGLE_REFRESH_TOKEN: 'fixture',
+    },
+    stderr: 'pipe',
+  });
+  const client = new Client({ name: 'schema-refine-regression', version: '1.0.0' });
+  let stderr = '';
+  transport.stderr?.on('data', data => { stderr += data; });
+  const textOf = result => result.content.map(item => item.text ?? '').join('\n');
+  try {
+    await client.connect(transport);
+    const release = { packageName: 'com.example.fixture', editId: 'edit', track: 'production', versionCodes: ['1'] };
+    const enroll = {
+      packageName: 'com.example.fixture', editId: 'edit',
+      cloudKmsKeyVersionResource: 'projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1',
+      confirmSelfHostedKms: true,
+    };
+    // 各項目は有効で、オブジェクト全体の相互制約（superRefine）だけに違反する呼び出し。
+    // shape だけを登録するとこの検証が落ち、ハンドラーまで届いてしまう。
+    for (const [name, args, message] of [
+      ['google_create_release', { ...release, status: 'inProgress' }, /userFraction is required/],
+      ['google_create_release', { ...release, status: 'draft', userFraction: 0.1 }, /userFraction cannot be set/],
+      ['google_create_release', { ...release, track: 'beta', status: 'inProgress', userFraction: 0.1 }, /only supported on the production track/],
+      ['google_enroll_app_signing', { ...enroll, enrollmentType: 'new' }, /pemCertificatePath is required/],
+      ['google_enroll_app_signing', { ...enroll, enrollmentType: 'existing', pemCertificatePath: 'cert.pem' }, /pemCertificatePath/],
+    ]) {
+      const result = await client.callTool({ name, arguments: args });
+      const text = textOf(result);
+      assert.equal(result.isError, true, name);
+      assert.match(text, /Input validation error/, `${name}: ${text}`);
+      assert.match(text, message, `${name}: ${text}`);
+    }
+    // 制約を満たす呼び出しは検証を通り、ハンドラー（Google 通信は遮断されて例外）まで届く。
+    const valid = await client.callTool({ name: 'google_create_release', arguments: { ...release, status: 'completed' } });
+    const validText = textOf(valid);
+    assert.doesNotMatch(validText, /Input validation error/);
+    assert.match(validText, /^Error: /, validText);
+  } catch (error) {
+    throw new Error(`${error.message}\n${stderr}`, { cause: error });
+  } finally {
+    await client.close();
+    await transport.close();
+  }
+});
