@@ -1,4 +1,11 @@
 # 変更履歴
+## 1.0.11 — 2026-12-12
+
+- `google_create_release` と `google_enroll_app_signing` の入力の相互制約が、MCP クライアントからの呼び出しでも検証されるようにしました。これまでは `status: inProgress` で `userFraction` を省略した場合、`draft` に `userFraction` を付けた場合、production 以外のトラックでの段階公開、新規登録で `pemCertificatePath` を省略した場合などがツール内部まで届いていました。今後は入力検証エラーとして拒否されます。
+- `auth google` の `--client-id=`・`--client-secret=` に `=` を含む値を渡すと、後ろの部分が欠けて認証に失敗する問題を修正しました。
+- 実行環境を Bun 1.4.5 以上に変更しました。
+- 依存ライブラリ（googleapis・google-auth-library・cross-spawn など）を更新し、既知の脆弱性 3 件を解消しました。
+
 ## 1.0.10 — 2026-11-18
 
 - 利用者に見える変更はありません。配信の起動を release ブランチの push から、main のコミットに付けた版タグ（v1.0.10）の push へ変更しました（MCP サーバーの動作に変更なし）。
