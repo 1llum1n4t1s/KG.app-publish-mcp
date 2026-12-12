@@ -259,8 +259,8 @@ async function main() {
 
     // Parse --client-id and --client-secret from args
     for (const arg of args) {
-      if (arg.startsWith('--client-id=')) clientId = arg.split('=')[1];
-      if (arg.startsWith('--client-secret=')) clientSecret = arg.split('=')[1];
+      if (arg.startsWith('--client-id=')) clientId = arg.slice(arg.indexOf('=') + 1);
+      if (arg.startsWith('--client-secret=')) clientSecret = arg.slice(arg.indexOf('=') + 1);
     }
 
     // Check env vars as fallback
