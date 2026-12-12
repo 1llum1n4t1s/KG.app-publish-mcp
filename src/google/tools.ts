@@ -29,6 +29,15 @@ function haveSameVersionCodes(
   return normalizedVersionCodes(left).join(',') === normalizedVersionCodes(right).join(',');
 }
 
+/** Opening of the "staged rollout in progress" error shared by release creation and promotion. */
+function stagedRolloutLead(track: string, rollout: androidpublisher_v3.Schema$TrackRelease): string {
+  const ongoing = normalizedVersionCodes(rollout.versionCodes).join(',');
+  return (
+    `Track "${track}" has a staged rollout in progress (version codes ${ongoing || 'unknown'}` +
+    `${rollout.userFraction != null ? `, userFraction ${rollout.userFraction}` : ''}). `
+  );
+}
+
 function upsertTrackRelease(
   releases: androidpublisher_v3.Schema$TrackRelease[] | null | undefined,
   release: androidpublisher_v3.Schema$TrackRelease,
@@ -503,11 +512,9 @@ const createRelease: ToolDef = {
     const trackData = await client.getTrack(args.packageName, args.editId, args.track);
     const inProgress = trackData.releases?.find(r => r.status === 'inProgress');
     if (inProgress) {
-      const ongoing = normalizedVersionCodes(inProgress.versionCodes).join(',');
       if (!haveSameVersionCodes(inProgress.versionCodes, args.versionCodes)) {
         throw new Error(
-          `Track "${args.track}" has a staged rollout in progress (version codes ${ongoing || 'unknown'}` +
-            `${inProgress.userFraction != null ? `, userFraction ${inProgress.userFraction}` : ''}). ` +
+          stagedRolloutLead(args.track, inProgress) +
             'Creating a release here would replace it. Halt it with google_halt_release, complete it, ' +
             'or pass the same versionCodes to advance the existing rollout.',
         );
@@ -558,11 +565,9 @@ const promoteRelease: ToolDef = {
     const destinationTrack = await client.getTrack(args.packageName, args.editId, args.toTrack);
     const destinationRollout = destinationTrack.releases?.find(candidate => candidate.status === 'inProgress');
     if (destinationRollout && !haveSameVersionCodes(destinationRollout.versionCodes, latestRelease.versionCodes)) {
-      const ongoing = normalizedVersionCodes(destinationRollout.versionCodes).join(',');
       const incoming = normalizedVersionCodes(latestRelease.versionCodes).join(',');
       throw new Error(
-        `Track "${args.toTrack}" has a staged rollout in progress (version codes ${ongoing || 'unknown'}` +
-          `${destinationRollout.userFraction != null ? `, userFraction ${destinationRollout.userFraction}` : ''}). ` +
+        stagedRolloutLead(args.toTrack, destinationRollout) +
           `Promoting version codes ${incoming || 'unknown'} would replace it. Halt or complete the existing rollout first.`,
       );
     }

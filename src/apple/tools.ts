@@ -583,6 +583,28 @@ const listReviewSubmissions: ToolDef = {
   },
 };
 
+/** Appends a retry hint when Apple rejects a submission for a missing export-compliance answer. */
+function exportComplianceHintFor(message: string): string {
+  return message.includes('usesNonExemptEncryption')
+    ? '\n\nHint: the build is missing its export-compliance answer. Set it in App Store Connect or set ' +
+      "ITSAppUsesNonExemptEncryption in the app's Info.plist, then retry apple_submit_for_review."
+    : '';
+}
+
+/** Cancels a review submission by setting attributes.canceled=true. */
+function cancelReviewSubmission(client: AppleClient, submissionId: string): Promise<any> {
+  return client.request(`/reviewSubmissions/${submissionId}`, {
+    method: 'PATCH',
+    body: {
+      data: {
+        type: 'reviewSubmissions',
+        id: submissionId,
+        attributes: { canceled: true },
+      },
+    },
+  });
+}
+
 const submitForReview: ToolDef = {
   name: 'apple_submit_for_review',
   description:
@@ -608,10 +630,7 @@ const submitForReview: ToolDef = {
         });
       } catch (err: any) {
         const message = err?.message ?? String(err);
-        const exportComplianceHint = message.includes('usesNonExemptEncryption')
-          ? '\n\nHint: the build is missing its export-compliance answer. Set it in App Store Connect or set ' +
-            "ITSAppUsesNonExemptEncryption in the app's Info.plist, then retry apple_submit_for_review."
-          : '';
+        const exportComplianceHint = exportComplianceHintFor(message);
         throw new Error(
           `${message}${exportComplianceHint}\n\nReview submission ID: ${submissionId}. The submission status is uncertain, so it was not automatically canceled. ` +
           `Inspect its current state in App Store Connect. If it is still READY_FOR_REVIEW, retry apple_submit_for_review with submissionId "${submissionId}".`,
@@ -733,26 +752,14 @@ const submitForReview: ToolDef = {
       let cleanupResult = 'The incomplete review submission was automatically canceled.';
 
       try {
-        await client.request(`/reviewSubmissions/${submissionId}`, {
-          method: 'PATCH',
-          body: {
-            data: {
-              type: 'reviewSubmissions',
-              id: submissionId,
-              attributes: { canceled: true },
-            },
-          },
-        });
+        await cancelReviewSubmission(client, submissionId);
       } catch (cleanupError: any) {
         cleanupResult =
           `Automatic cancellation failed: ${cleanupError?.message ?? String(cleanupError)}. ` +
           `Retry apple_cancel_submission with submissionId "${submissionId}".`;
       }
 
-      const exportComplianceHint = message.includes('usesNonExemptEncryption')
-        ? '\n\nHint: the build is missing its export-compliance answer. Set it in App Store Connect or set ' +
-          "ITSAppUsesNonExemptEncryption in the app's Info.plist, then retry apple_submit_for_review."
-        : '';
+      const exportComplianceHint = exportComplianceHintFor(message);
 
       throw new Error(
         `${message}${exportComplianceHint}\n\nReview submission ID: ${submissionId}. ${cleanupResult}`,
@@ -772,16 +779,7 @@ const cancelSubmission: ToolDef = {
     submissionId: z.string().describe('Review Submission ID (the ID returned by apple_submit_for_review)'),
   }),
   handler: async (client, args) => {
-    return client.request(`/reviewSubmissions/${args.submissionId}`, {
-      method: 'PATCH',
-      body: {
-        data: {
-          type: 'reviewSubmissions',
-          id: args.submissionId,
-          attributes: { canceled: true },
-        },
-      },
-    });
+    return cancelReviewSubmission(client, args.submissionId);
   },
 };
 

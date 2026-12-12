@@ -32,10 +32,7 @@ test('compaction removes resource and relationship links but keeps linkage and m
   // Empty relationships disappear, and so does an emptied `relationships` object.
   assert.deepEqual(out.data[1], { type: 'builds', id: '2', attributes: {} });
   assert.deepEqual(out.included, [{ type: 'apps', id: 'a', attributes: { name: 'A' } }]);
-});
-
-test('compaction keeps top-level paging links and meta', () => {
-  const out: any = compactJsonApi(fixture());
+  // Top-level paging links and meta survive.
   assert.equal(out.links.next, 'https://x/builds?cursor=abc');
   assert.equal(out.links.self, 'https://x/builds');
   assert.deepEqual(out.meta, { paging: { total: 9, limit: 2, nextCursor: 'abc' } });
