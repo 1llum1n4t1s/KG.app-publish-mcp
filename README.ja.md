@@ -24,7 +24,7 @@
 
 ## 機能
 
-### Apple App Store Connect (77 ツール)
+### Apple App Store Connect (78 ツール)
 | カテゴリ | ツール |
 |----------|-------|
 | アプリ管理 | `apple_list_apps`, `apple_get_app`, `apple_get_app_info`, `apple_update_category` |
@@ -37,7 +37,7 @@
 | ビルド | `apple_list_builds`, `apple_assign_build` |
 | 年齢制限 | `apple_get_age_rating`, `apple_update_age_rating` |
 | 審査情報 | `apple_get_review_detail`, `apple_update_review_detail` |
-| 審査提出 | `apple_list_review_submissions`, `apple_submit_for_review`, `apple_cancel_submission` |
+| 審査提出 | `apple_list_review_submissions`, `apple_submit_for_review`, `apple_cancel_submission`, `apple_release_version` |
 | 価格設定 | `apple_get_pricing`, `apple_get_app_price_points`, `apple_set_price`, `apple_list_availability` |
 | カスタマーレビュー | `apple_list_reviews`, `apple_respond_to_review` |
 | 証明書 | `apple_list_certificates`, `apple_create_certificate`, `apple_revoke_certificate` |
@@ -70,9 +70,9 @@
 | サブスクリプション | `google_list_subscriptions`, `google_get_subscription`, `google_create_subscription`, `google_archive_subscription`, `google_activate_subscription_base_plan`, `google_deactivate_subscription_base_plan` |
 | 単発商品² | `google_list_one_time_products`, `google_get_one_time_product`, `google_create_one_time_product`, `google_update_one_time_product`, `google_delete_one_time_product`, `google_activate_purchase_option`, `google_deactivate_purchase_option` |
 
-¹ Play Console 上では表示されているレビューがあるのに `google_list_reviews` が空の配列を返す場合は、まず連携しているサービスアカウントに **「レビューへの返信」** アカウント権限（Play Console → ユーザーと権限）があるか確認してください。権限が不足していてもこの API は専用のエラーを返さず、単に結果が空になります。また、このエンドポイントが返すのは最近のレビューのみです。さらに取得するには `pageToken` でページ送りしてください。
+¹ `google_list_reviews` が返すのは、製品版（production）に対するコメント付きのレビューのうち、直近1週間以内に作成または変更されたものだけです。`pageToken` はこの範囲内のページ送りです。それより古いレビューは Play Console から CSV でダウンロードしてください。条件に合うレビューが見当たらない場合は、連携しているサービスアカウントに **「レビューへの返信」** アカウント権限（Play Console → ユーザーと権限）があるか確認してください。
 
-² 単発商品（`monetization.onetimeproducts`）は、購入・レンタル向けの商品を扱う Google Play の新しい購入モデルで、従来の `inappproducts` API とは別のものです。`google_create_one_time_product` は既存の商品 ID を拒否します。更新には `google_update_one_time_product` を使ってください。購入オプションはデフォルトで有効な状態で作成されます。商品を削除せずに販売を止めるには `google_deactivate_purchase_option` を使います。
+² 単発商品（`monetization.onetimeproducts`）は、購入・レンタル向けの商品を扱う Google Play の新しい購入モデルで、従来の `inappproducts` API とは別のものです。`google_create_one_time_product` は既存の商品 ID を拒否します。更新には `google_update_one_time_product` を使ってください。購入オプションは下書きの状態で作成されます。販売を始めるには `google_activate_purchase_option` を、商品を削除せずに販売を止めるには `google_deactivate_purchase_option` を使います。
 
 ³ Play App Signing ツールが対応するのは、自己ホスト型の Google Cloud KMS 鍵を使うエンタープライズアプリのみです。Google 管理の標準的な署名の登録とローテーションは、引き続き Play Console での操作になります。
 
@@ -180,6 +180,7 @@ AI アシスタントに返される MCP ツールの説明とエラーは英語
 6. apple_assign_build → ビルドをバージョンに紐付け
 7. apple_update_review_detail → 審査担当者向けの連絡先を設定
 8. apple_submit_for_review → 提出!
+9. apple_release_version → 手動リリース（MANUAL）の場合、承認後にアプリを公開
 ```
 
 App Store Connect で審査提出をすでに準備している場合（たとえば、アプリのバージョンとサブスクリプションを

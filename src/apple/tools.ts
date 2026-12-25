@@ -7,6 +7,37 @@ import type { ToolDef as PlatformToolDef } from '../tool-def.js';
 // Apple のツール定義（形は Google と共通。handler は AppleClient を受け取る）
 type ToolDef = PlatformToolDef<AppleClient>;
 
+const V2_BASE = 'https://api.appstoreconnect.apple.com/v2';
+
+/** Input fields shared by every Apple list tool. `max` is the page size limit of the endpoint. */
+function pageFields(max = 200) {
+  return {
+    limit: z.number().int().min(1).max(max).optional().describe(`Max results per page (1-${max})`),
+    cursor: z.string().min(1).optional().describe(
+      'Next page: pass links.next (or its cursor value) from the previous response, and repeat the same filters, sort and limit',
+    ),
+  };
+}
+
+/**
+ * Adds limit / cursor to the query. links.next is accepted as a whole, but only its cursor
+ * is used: the URL itself is never requested, so the token cannot be sent to another host.
+ */
+function pageParams(
+  args: { limit?: number; cursor?: string },
+  params: Record<string, string> = {},
+): Record<string, string> {
+  if (args.limit) params['limit'] = String(args.limit);
+  if (args.cursor) {
+    const cursor = /^https?:\/\//i.test(args.cursor)
+      ? new URL(args.cursor).searchParams.get('cursor')
+      : args.cursor;
+    if (!cursor) throw new Error('The cursor URL has no "cursor" parameter; pass links.next from the previous response');
+    params['cursor'] = cursor;
+  }
+  return params;
+}
+
 // ═══════════════════════════════════════════
 // 1. App Management
 // ═══════════════════════════════════════════
@@ -15,11 +46,11 @@ const listApps: ToolDef = {
   name: 'apple_list_apps',
   description: 'List all apps in App Store Connect',
   schema: z.object({
-    limit: z.number().optional().describe('Max results (default 100)'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = {};
-    if (args.limit) params['limit'] = String(args.limit);
+    pageParams(args, params);
     return client.request('/apps', { params });
   },
 };
@@ -39,13 +70,17 @@ const getApp: ToolDef = {
 
 const getAppInfo: ToolDef = {
   name: 'apple_get_app_info',
-  description: 'Get app info (categories, age rating, etc)',
+  description: 'Get app info: AppInfo IDs with their categories and age rating declaration',
   schema: z.object({
     appId: z.string().describe('App ID'),
   }),
   handler: async (client, args) => {
-    const res = await client.request(`/apps/${args.appId}/appInfos`);
-    return res;
+    // Without include Apple returns only links for these relationships, not their data.
+    return client.request(`/apps/${args.appId}/appInfos`, {
+      params: {
+        include: 'ageRatingDeclaration,primaryCategory,primarySubcategoryOne,primarySubcategoryTwo,secondaryCategory,secondarySubcategoryOne,secondarySubcategoryTwo',
+      },
+    });
   },
 };
 
@@ -84,11 +119,11 @@ const listBundleIds: ToolDef = {
   name: 'apple_list_bundle_ids',
   description: 'List registered bundle IDs',
   schema: z.object({
-    limit: z.number().optional(),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = {};
-    if (args.limit) params['limit'] = String(args.limit);
+    pageParams(args, params);
     return client.request('/bundleIds', { params });
   },
 };
@@ -124,17 +159,20 @@ const createBundleId: ToolDef = {
 
 const listVersions: ToolDef = {
   name: 'apple_list_versions',
-  description: 'List all App Store versions for an app',
+  description: 'List all App Store versions for an app, with the build attached to each version (relationships.build, resolved in included)',
   schema: z.object({
     appId: z.string().describe('App ID'),
     platform: z.enum(['IOS', 'MAC_OS', 'TV_OS', 'VISION_OS']).optional(),
     state: z.string().optional().describe('Filter by state (e.g. PREPARE_FOR_SUBMISSION, READY_FOR_SALE)'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = {};
     if (args.platform) params['filter[platform]'] = args.platform;
     if (args.state) params['filter[appStoreState]'] = args.state;
-    return client.request(`/apps/${args.appId}/appStoreVersions`, { params });
+    params['include'] = 'build';
+    params['fields[builds]'] = 'version,processingState';
+    return client.request(`/apps/${args.appId}/appStoreVersions`, { params: pageParams(args, params) });
   },
 };
 
@@ -178,9 +216,10 @@ const listVersionLocalizations: ToolDef = {
   description: 'List all localizations for a version',
   schema: z.object({
     versionId: z.string().describe('App Store Version ID'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
-    return client.request(`/appStoreVersions/${args.versionId}/appStoreVersionLocalizations`);
+    return client.request(`/appStoreVersions/${args.versionId}/appStoreVersionLocalizations`, { params: pageParams(args) });
   },
 };
 
@@ -266,11 +305,12 @@ const listScreenshotSets: ToolDef = {
   description: 'List screenshot sets for a localization',
   schema: z.object({
     localizationId: z.string().describe('Version Localization ID'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
     return client.request(
       `/appStoreVersionLocalizations/${args.localizationId}/appScreenshotSets`,
-      { params: { 'include': 'appScreenshots' } },
+      { params: pageParams(args, { include: 'appScreenshots' }) },
     );
   },
 };
@@ -407,18 +447,22 @@ const deleteScreenshot: ToolDef = {
 
 const listBuilds: ToolDef = {
   name: 'apple_list_builds',
-  description: 'List builds uploaded to App Store Connect',
+  description: 'List builds uploaded to App Store Connect, newest first. attributes.version is the build number; the app version (e.g. 1.2.0) and platform are in the included preReleaseVersions resource',
   schema: z.object({
     appId: z.string().describe('App ID'),
-    limit: z.number().optional(),
+    ...pageFields(),
     preReleaseVersion: z.string().optional().describe('Filter by version string'),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = {
       'filter[app]': args.appId,
       'sort': '-uploadedDate',
+      include: 'preReleaseVersion',
+      'fields[preReleaseVersions]': 'version,platform',
+      // Every attribute except iconAssetToken, which is long and useless as input.
+      'fields[builds]': 'version,uploadedDate,expirationDate,expired,minOsVersion,lsMinimumSystemVersion,computedMinMacOsVersion,computedMinVisionOsVersion,processingState,buildAudienceType,usesNonExemptEncryption,preReleaseVersion',
     };
-    if (args.limit) params['limit'] = String(args.limit);
+    pageParams(args, params);
     if (args.preReleaseVersion) params['filter[preReleaseVersion.version]'] = args.preReleaseVersion;
     return client.request('/builds', { params });
   },
@@ -447,7 +491,7 @@ const assignBuild: ToolDef = {
 
 const getAgeRating: ToolDef = {
   name: 'apple_get_age_rating',
-  description: 'Get age rating declaration for an app info',
+  description: 'Get age rating declaration for an app info. A frequency or true/false question that Apple added later is null until it is answered, and Apple can reject the submission for it (e.g. socialMedia). kidsAgeBand, the rating overrides, the GRAC number and the info URL are optional and may stay null',
   schema: z.object({
     appInfoId: z.string().describe('AppInfo ID'),
   }),
@@ -456,21 +500,44 @@ const getAgeRating: ToolDef = {
   },
 };
 
+const ageRatingFrequency = z.enum(['NONE', 'INFREQUENT_OR_MILD', 'FREQUENT_OR_INTENSE', 'INFREQUENT', 'FREQUENT']).optional();
+
 const updateAgeRating: ToolDef = {
   name: 'apple_update_age_rating',
-  description: 'Update age rating declaration',
+  description: 'Update age rating declaration. Only the given attributes change. These are declarations to Apple: answer from what the app does, not by guessing',
   schema: z.object({
     ageRatingId: z.string().describe('Age Rating Declaration ID'),
-    alcoholTobaccoOrDrugUseOrReferences: z.enum(['NONE', 'INFREQUENT_OR_MILD', 'FREQUENT_OR_INTENSE']).optional(),
-    gamblingSimulated: z.enum(['NONE', 'INFREQUENT_OR_MILD', 'FREQUENT_OR_INTENSE']).optional(),
-    medicalOrTreatmentInformation: z.enum(['NONE', 'INFREQUENT_OR_MILD', 'FREQUENT_OR_INTENSE']).optional(),
-    profanityOrCrudeHumor: z.enum(['NONE', 'INFREQUENT_OR_MILD', 'FREQUENT_OR_INTENSE']).optional(),
-    sexualContentOrNudity: z.enum(['NONE', 'INFREQUENT_OR_MILD', 'FREQUENT_OR_INTENSE']).optional(),
-    horrorOrFearThemes: z.enum(['NONE', 'INFREQUENT_OR_MILD', 'FREQUENT_OR_INTENSE']).optional(),
-    violenceCartoonOrFantasy: z.enum(['NONE', 'INFREQUENT_OR_MILD', 'FREQUENT_OR_INTENSE']).optional(),
-    violenceRealistic: z.enum(['NONE', 'INFREQUENT_OR_MILD', 'FREQUENT_OR_INTENSE']).optional(),
-    gamblingAndContests: z.boolean().optional(),
+    alcoholTobaccoOrDrugUseOrReferences: ageRatingFrequency,
+    contests: ageRatingFrequency,
+    gamblingSimulated: ageRatingFrequency,
+    gunsOrOtherWeapons: ageRatingFrequency,
+    medicalOrTreatmentInformation: ageRatingFrequency,
+    profanityOrCrudeHumor: ageRatingFrequency,
+    sexualContentGraphicAndNudity: ageRatingFrequency,
+    sexualContentOrNudity: ageRatingFrequency,
+    horrorOrFearThemes: ageRatingFrequency,
+    matureOrSuggestiveThemes: ageRatingFrequency,
+    violenceCartoonOrFantasy: ageRatingFrequency,
+    violenceRealistic: ageRatingFrequency,
+    violenceRealisticProlongedGraphicOrSadistic: ageRatingFrequency,
+    advertising: z.boolean().optional(),
+    ageAssurance: z.boolean().optional(),
+    datingAndRelationships: z.boolean().optional(),
+    gambling: z.boolean().optional().describe('Real-money gambling (contests are declared separately in contests)'),
+    healthOrWellnessTopics: z.boolean().optional(),
+    lootBox: z.boolean().optional(),
+    messagingAndChat: z.boolean().optional(),
+    parentalControls: z.boolean().optional(),
+    sharedLocation: z.boolean().optional(),
+    socialMedia: z.boolean().optional(),
+    socialMediaAgeRestricted: z.boolean().optional(),
     unrestrictedWebAccess: z.boolean().optional(),
+    userGeneratedContent: z.boolean().optional(),
+    kidsAgeBand: z.enum(['FIVE_AND_UNDER', 'SIX_TO_EIGHT', 'NINE_TO_ELEVEN']).nullable().optional().describe('Kids category age band (null to clear)'),
+    ageRatingOverrideV2: z.enum(['NONE', 'NINE_PLUS', 'THIRTEEN_PLUS', 'SIXTEEN_PLUS', 'EIGHTEEN_PLUS', 'UNRATED']).nullable().optional().describe('Higher age rating to apply instead of the calculated one'),
+    koreaAgeRatingOverride: z.enum(['NONE', 'ALL', 'TWELVE_PLUS', 'FIFTEEN_PLUS', 'NINETEEN_PLUS']).nullable().optional(),
+    gracRatingClassificationNumber: z.string().nullable().optional().describe('GRAC rating classification number (Korea)'),
+    developerAgeRatingInfoUrl: z.string().nullable().optional(),
   }),
   handler: async (client, args) => {
     const { ageRatingId, ...attributes } = args;
@@ -569,16 +636,21 @@ const updateReviewDetail: ToolDef = {
 
 const listReviewSubmissions: ToolDef = {
   name: 'apple_list_review_submissions',
-  description: 'List App Review submissions of an app, optionally filtered by state (e.g. READY_FOR_REVIEW for an unfinished draft, WAITING_FOR_REVIEW, IN_REVIEW, UNRESOLVED_ISSUES, COMPLETE). Use it before apple_submit_for_review to find an existing submissionId. Follow links.next in the response for further pages.',
+  description: 'List App Review submissions of an app, optionally filtered by state (e.g. READY_FOR_REVIEW for an unfinished draft, WAITING_FOR_REVIEW, IN_REVIEW, UNRESOLVED_ISSUES, COMPLETE), with the items and the App Store version each one contains. A draft whose relationships.items.data is empty contains nothing to submit. Use it before apple_submit_for_review to find an existing submissionId. For further pages, pass links.next as cursor.',
   schema: z.object({
     appId: z.string().describe('App ID'),
     states: z.array(z.string()).optional().describe('Filter by submission states'),
-    limit: z.number().int().min(1).max(200).optional(),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
-    const params: Record<string, string> = { 'filter[app]': args.appId };
+    const params: Record<string, string> = {
+      'filter[app]': args.appId,
+      include: 'items,appStoreVersionForReview',
+      'fields[appStoreVersions]': 'versionString,platform,appVersionState',
+      'limit[items]': '50',
+    };
     if (args.states?.length) params['filter[state]'] = args.states.join(',');
-    if (args.limit) params['limit'] = String(args.limit);
+    pageParams(args, params);
     return client.request('/reviewSubmissions', { params });
   },
 };
@@ -783,20 +855,84 @@ const cancelSubmission: ToolDef = {
   },
 };
 
+const releaseVersion: ToolDef = {
+  name: 'apple_release_version',
+  description:
+    'Release an approved App Store version to the public. Use it for a version with releaseType MANUAL once apple_list_versions shows appVersionState PENDING_DEVELOPER_RELEASE. This publishes the version on the App Store and cannot be undone, so confirm with the user first.',
+  schema: z.object({
+    versionId: z.string().describe('App Store Version ID'),
+  }),
+  handler: async (client, args) => {
+    return client.request('/appStoreVersionReleaseRequests', {
+      method: 'POST',
+      body: {
+        data: {
+          type: 'appStoreVersionReleaseRequests',
+          relationships: {
+            appStoreVersion: { data: { type: 'appStoreVersions', id: args.versionId } },
+          },
+        },
+      },
+    });
+  },
+};
+
 // ═══════════════════════════════════════════
 // 8. Pricing & Availability
 // ═══════════════════════════════════════════
 
+/** Resolves a to-one relationship of a resource against the `included` part of its response. */
+function includedResource(response: any, resource: any, relationship: string): any {
+  const ref = resource?.relationships?.[relationship]?.data;
+  if (!ref) return undefined;
+  return response.included?.find((item: any) => item.type === ref.type && item.id === ref.id) ?? ref;
+}
+
+/** Flattens a page of appPrices into rows; `total` above the row count means the page is not complete. */
+function priceRows(response: any) {
+  const prices = (response?.data ?? []).map((price: any) => {
+    const territory = includedResource(response, price, 'territory');
+    const pricePoint = includedResource(response, price, 'appPricePoint');
+    return {
+      territory: territory?.id,
+      currency: territory?.attributes?.currency,
+      customerPrice: pricePoint?.attributes?.customerPrice,
+      proceeds: pricePoint?.attributes?.proceeds,
+      startDate: price.attributes?.startDate ?? null,
+      endDate: price.attributes?.endDate ?? null,
+      pricePointId: pricePoint?.id,
+    };
+  });
+  return { total: response?.meta?.paging?.total ?? prices.length, hasMore: Boolean(response?.links?.next), prices };
+}
+
 const getAppPricing: ToolDef = {
   name: 'apple_get_pricing',
-  description: 'Get current app pricing',
+  description:
+    'Get the app price schedule: base territory plus manual and automatic prices per territory with currency, customer price and proceeds. Past and scheduled prices are included; the current one has startDate/endDate around today (null = open). hasMore=true means a list was cut at 200 rows: narrow it with territoryFilter.',
   schema: z.object({
     appId: z.string().describe('App ID'),
+    territoryFilter: z.string().optional().describe('Filter by territory ID, e.g. USA (comma-separated for several)'),
   }),
   handler: async (client, args) => {
-    return client.request(`/apps/${args.appId}/appPriceSchedule`, {
-      params: { include: 'manualPrices,automaticPrices' },
+    const schedule = await client.request(`/apps/${args.appId}/appPriceSchedule`, {
+      params: { include: 'baseTerritory' },
     });
+    const scheduleId = schedule?.data?.id;
+    if (!scheduleId) throw new Error(`Apple returned no price schedule for app ${args.appId}`);
+    // The schedule itself can include prices but not their amount or territory.
+    const params: Record<string, string> = { include: 'appPricePoint,territory', limit: '200' };
+    if (args.territoryFilter) params['filter[territory]'] = args.territoryFilter;
+    const [manual, automatic] = await Promise.all([
+      client.request(`/appPriceSchedules/${scheduleId}/manualPrices`, { params }),
+      client.request(`/appPriceSchedules/${scheduleId}/automaticPrices`, { params }),
+    ]);
+    return {
+      priceScheduleId: scheduleId,
+      baseTerritory: includedResource(schedule, schedule.data, 'baseTerritory')?.id,
+      manualPrices: priceRows(manual),
+      automaticPrices: priceRows(automatic),
+    };
   },
 };
 
@@ -807,12 +943,12 @@ const getAppPricePoints: ToolDef = {
   schema: z.object({
     appId: z.string().describe('App ID'),
     territoryFilter: z.string().optional().describe('Filter by territory ID, e.g. USA (comma-separated for several)'),
-    limit: z.number().optional().describe('Max results (API max is 200)'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = { include: 'territory' };
     if (args.territoryFilter) params['filter[territory]'] = args.territoryFilter;
-    if (args.limit) params['limit'] = String(args.limit);
+    pageParams(args, params);
     return client.request(`/apps/${args.appId}/appPricePoints`, { params });
   },
 };
@@ -862,14 +998,30 @@ const setAppPrice: ToolDef = {
 
 const listTerritoryAvailability: ToolDef = {
   name: 'apple_list_availability',
-  description: 'List territories where the app is available',
+  description:
+    'List the availability of the app in every territory (available true/false, content statuses, release and pre-order dates), and whether it becomes available in new territories automatically',
   schema: z.object({
     appId: z.string().describe('App ID'),
   }),
   handler: async (client, args) => {
-    return client.request(`/apps/${args.appId}/appAvailabilityV2`, {
-      params: { include: 'territoryAvailabilities' },
+    const availability = await client.request(`/apps/${args.appId}/appAvailabilityV2`);
+    const availabilityId = availability?.data?.id;
+    if (!availabilityId) throw new Error(`Apple returned no availability for app ${args.appId}`);
+    // Including the territories above is capped at 50 and has no territory IDs.
+    const response = await client.request(`${V2_BASE}/appAvailabilities/${availabilityId}/territoryAvailabilities`, {
+      params: { include: 'territory', limit: '200' },
     });
+    const territories = (response?.data ?? []).map((item: any) => ({
+      territory: item.relationships?.territory?.data?.id,
+      ...item.attributes,
+    }));
+    return {
+      availabilityId,
+      availableInNewTerritories: availability.data.attributes?.availableInNewTerritories,
+      total: response?.meta?.paging?.total ?? territories.length,
+      hasMore: Boolean(response?.links?.next),
+      territories,
+    };
   },
 };
 
@@ -883,12 +1035,12 @@ const listCustomerReviews: ToolDef = {
   schema: z.object({
     appId: z.string().describe('App ID'),
     sort: z.enum(['createdDate', '-createdDate', 'rating', '-rating']).optional(),
-    limit: z.number().optional(),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = {};
     if (args.sort) params['sort'] = args.sort;
-    if (args.limit) params['limit'] = String(args.limit);
+    pageParams(args, params);
     return client.request(`/apps/${args.appId}/customerReviews`, { params });
   },
 };
@@ -927,9 +1079,10 @@ const listAppInfoLocalizations: ToolDef = {
   description: 'List app info localizations (app name, subtitle, privacy policy URL)',
   schema: z.object({
     appInfoId: z.string().describe('AppInfo ID'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
-    return client.request(`/appInfos/${args.appInfoId}/appInfoLocalizations`);
+    return client.request(`/appInfos/${args.appInfoId}/appInfoLocalizations`, { params: pageParams(args) });
   },
 };
 
@@ -967,9 +1120,10 @@ const listBundleIdCapabilities: ToolDef = {
   description: 'List capabilities for a bundle ID',
   schema: z.object({
     bundleIdId: z.string().describe('Bundle ID'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
-    return client.request(`/bundleIds/${args.bundleIdId}/bundleIdCapabilities`);
+    return client.request(`/bundleIds/${args.bundleIdId}/bundleIdCapabilities`, { params: pageParams(args) });
   },
 };
 
@@ -978,7 +1132,7 @@ const enableCapability: ToolDef = {
   description: 'Enable a capability on a bundle ID',
   schema: z.object({
     bundleIdId: z.string().describe('Bundle ID'),
-    capabilityType: z.string().describe('Capability type (e.g. ICLOUD, PUSH_NOTIFICATIONS, IN_APP_PURCHASE, GAME_CENTER, WALLET, MAPS, ASSOCIATED_DOMAINS, PERSONAL_VPN, APP_GROUPS, HEALTHKIT, HOMEKIT, WIRELESS_ACCESSORY_CONFIGURATION, APPLE_PAY, DATA_PROTECTION, SIRIKIT, NETWORK_EXTENSIONS, MULTIPATH, HOT_SPOT, NFC_TAG_READING, CLASSKIT, AUTOFILL_CREDENTIAL_PROVIDER, ACCESS_WIFI_INFORMATION, NETWORK_CUSTOM_PROTOCOL, COREMEDIA_HLS_LOW_LATENCY, SYSTEM_EXTENSION_INSTALL, USER_MANAGEMENT, SIGN_IN_WITH_APPLE)'),
+    capabilityType: z.string().describe('Capability type (e.g. ICLOUD, PUSH_NOTIFICATIONS, IN_APP_PURCHASE, GAME_CENTER, WALLET, MAPS, ASSOCIATED_DOMAINS, PERSONAL_VPN, APP_GROUPS, HEALTHKIT, HOMEKIT, WIRELESS_ACCESSORY_CONFIGURATION, APPLE_PAY, DATA_PROTECTION, SIRIKIT, NETWORK_EXTENSIONS, MULTIPATH, HOT_SPOT, NFC_TAG_READING, CLASSKIT, AUTOFILL_CREDENTIAL_PROVIDER, ACCESS_WIFI_INFORMATION, NETWORK_CUSTOM_PROTOCOL, COREMEDIA_HLS_LOW_LATENCY, SYSTEM_EXTENSION_INSTALL, USER_MANAGEMENT, APPLE_ID_AUTH)'),
     settings: z.array(z.any()).optional().describe('Capability-specific settings'),
   }),
   handler: async (client, args) => {
@@ -1018,12 +1172,13 @@ const listCertificates: ToolDef = {
   name: 'apple_list_certificates',
   description: 'List certificates',
   schema: z.object({
-    certificateType: z.string().optional().describe('Filter by certificate type (e.g. IOS_DEVELOPMENT, IOS_DISTRIBUTION, MAC_APP_DISTRIBUTION, MAC_INSTALLER_DISTRIBUTION, MAC_APP_DEVELOPMENT, DEVELOPER_ID_KEXT, DEVELOPER_ID_APPLICATION, DEVELOPER_ID_INSTALLER)'),
+    certificateType: z.string().optional().describe('Filter by certificate type (e.g. IOS_DEVELOPMENT, IOS_DISTRIBUTION, MAC_APP_DISTRIBUTION, MAC_INSTALLER_DISTRIBUTION, MAC_APP_DEVELOPMENT, DEVELOPER_ID_KEXT, DEVELOPER_ID_APPLICATION)'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = {};
     if (args.certificateType) params['filter[certificateType]'] = args.certificateType;
-    return client.request('/certificates', { params });
+    return client.request('/certificates', { params: pageParams(args, params) });
   },
 };
 
@@ -1072,12 +1227,13 @@ const listProfiles: ToolDef = {
   schema: z.object({
     profileType: z.string().optional().describe('Filter by profile type (e.g. IOS_APP_DEVELOPMENT, IOS_APP_STORE, IOS_APP_ADHOC, IOS_APP_INHOUSE, MAC_APP_DEVELOPMENT, MAC_APP_STORE, MAC_APP_DIRECT, TVOS_APP_DEVELOPMENT, TVOS_APP_STORE, TVOS_APP_ADHOC, TVOS_APP_INHOUSE, MAC_CATALYST_APP_DEVELOPMENT, MAC_CATALYST_APP_STORE, MAC_CATALYST_APP_DIRECT)'),
     name: z.string().optional().describe('Filter by profile name'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = {};
     if (args.profileType) params['filter[profileType]'] = args.profileType;
     if (args.name) params['filter[name]'] = args.name;
-    return client.request('/profiles', { params });
+    return client.request('/profiles', { params: pageParams(args, params) });
   },
 };
 
@@ -1137,12 +1293,13 @@ const listDevices: ToolDef = {
   schema: z.object({
     platform: z.enum(['IOS', 'MAC_OS']).optional().describe('Filter by platform'),
     status: z.enum(['ENABLED', 'DISABLED']).optional().describe('Filter by status'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = {};
     if (args.platform) params['filter[platform]'] = args.platform;
     if (args.status) params['filter[status]'] = args.status;
-    return client.request('/devices', { params });
+    return client.request('/devices', { params: pageParams(args, params) });
   },
 };
 
@@ -1203,11 +1360,12 @@ const listBetaGroups: ToolDef = {
   description: 'List beta groups',
   schema: z.object({
     appId: z.string().optional().describe('Filter by app ID'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = {};
     if (args.appId) params['filter[app]'] = args.appId;
-    return client.request('/betaGroups', { params });
+    return client.request('/betaGroups', { params: pageParams(args, params) });
   },
 };
 
@@ -1217,14 +1375,16 @@ const createBetaGroup: ToolDef = {
   schema: z.object({
     appId: z.string().describe('App ID'),
     name: z.string().describe('Group name'),
-    isInternalGroup: z.boolean().optional().describe('Is internal group (Apple employees)'),
+    isInternalGroup: z.boolean().optional().describe('Internal group: only App Store Connect users of your team can be added'),
     hasAccessToAllBuilds: z.boolean().optional().describe('Auto-enable all new builds'),
-    publicLinkEnabled: z.boolean().optional().describe('Enable public TestFlight link'),
-    publicLinkLimit: z.number().optional().describe('Max testers via public link'),
+    publicLinkEnabled: z.boolean().optional().describe('Enable public TestFlight link (external groups only)'),
+    publicLinkLimit: z.number().int().min(1).max(10000).optional().describe('Max testers via public link; also turns the limit on'),
     feedbackEnabled: z.boolean().optional().describe('Enable feedback'),
   }),
   handler: async (client, args) => {
     const { appId, ...attributes } = args;
+    // Apple keeps the switch separate from the number.
+    if (attributes.publicLinkLimit !== undefined) attributes.publicLinkLimitEnabled = true;
     return client.request('/betaGroups', {
       method: 'POST',
       body: {
@@ -1341,11 +1501,11 @@ const listBuildBetaLocalizations: ToolDef = {
   description: 'List the TestFlight "What to Test" localizations (betaBuildLocalizations) of a build',
   schema: z.object({
     buildId: z.string().describe('Build ID'),
-    limit: z.number().int().min(1).max(200).optional(),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = {};
-    if (args.limit) params['limit'] = String(args.limit);
+    pageParams(args, params);
     return client.request(`/builds/${args.buildId}/betaBuildLocalizations`, { params });
   },
 };
@@ -1395,12 +1555,13 @@ const listBetaTesters: ToolDef = {
   schema: z.object({
     email: z.string().optional().describe('Filter by email'),
     appId: z.string().optional().describe('Filter by app ID'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = {};
     if (args.email) params['filter[email]'] = args.email;
-    if (args.appId) params['filter[app]'] = args.appId;
-    return client.request('/betaTesters', { params });
+    if (args.appId) params['filter[apps]'] = args.appId;
+    return client.request('/betaTesters', { params: pageParams(args, params) });
   },
 };
 
@@ -1446,16 +1607,15 @@ const deleteBetaTester: ToolDef = {
 // 17. In-App Purchases
 // ═══════════════════════════════════════════
 
-const V2_BASE = 'https://api.appstoreconnect.apple.com/v2';
-
 const listIAP: ToolDef = {
   name: 'apple_list_iap',
   description: 'List in-app purchases for an app',
   schema: z.object({
     appId: z.string().describe('App ID'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
-    return client.request(`/apps/${args.appId}/inAppPurchasesV2`);
+    return client.request(`/apps/${args.appId}/inAppPurchasesV2`, { params: pageParams(args) });
   },
 };
 
@@ -1514,12 +1674,15 @@ const deleteIAP: ToolDef = {
 
 const listSubscriptionGroups: ToolDef = {
   name: 'apple_list_subscription_groups',
-  description: 'List subscription groups for an app',
+  description: 'List subscription groups for an app with their subscriptions (IDs, product IDs, state), up to 50 subscriptions per group',
   schema: z.object({
     appId: z.string().describe('App ID'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
-    return client.request(`/apps/${args.appId}/subscriptionGroups`);
+    return client.request(`/apps/${args.appId}/subscriptionGroups`, {
+      params: pageParams(args, { include: 'subscriptions', 'limit[subscriptions]': '50' }),
+    });
   },
 };
 
@@ -1580,9 +1743,10 @@ const listAccessibilityDeclarations: ToolDef = {
   description: 'List accessibility nutrition label declarations for an app, one per device family',
   schema: z.object({
     appId: z.string().describe('App ID'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
-    return client.request(`/apps/${args.appId}/accessibilityDeclarations`);
+    return client.request(`/apps/${args.appId}/accessibilityDeclarations`, { params: pageParams(args) });
   },
 };
 
@@ -1614,10 +1778,11 @@ const createAccessibilityDeclaration: ToolDef = {
 
 const updateAccessibilityDeclaration: ToolDef = {
   name: 'apple_update_accessibility_declaration',
-  description: 'Update an existing accessibility nutrition label declaration',
+  description: 'Update an existing accessibility nutrition label declaration, or publish it with publish=true (new declarations are drafts)',
   schema: z.object({
     declarationId: z.string().describe('Accessibility Declaration ID'),
     ...accessibilityBooleanFields,
+    publish: z.boolean().optional().describe('true publishes the draft declaration on the App Store'),
   }),
   handler: async (client, args) => {
     const { declarationId, ...attributes } = args;
@@ -1653,30 +1818,32 @@ const deleteAccessibilityDeclaration: ToolDef = {
 const getSubscriptionPricePoints: ToolDef = {
   name: 'apple_get_subscription_price_points',
   description:
-    'List available price points for a subscription, per territory. Use the returned IDs (with a territory ID) to build the prices for apple_create_subscription_offer_code.',
+    'List available price points for a subscription, per territory. Use the returned IDs (with a territory ID) to build the prices for apple_create_subscription_offer_code. Set territoryFilter or a small limit: the full list is very large.',
   schema: z.object({
     subscriptionId: z.string().describe('Subscription ID'),
     territoryFilter: z.string().optional().describe('Filter by territory ID, e.g. USA'),
+    ...pageFields(8000),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = { include: 'territory' };
     if (args.territoryFilter) params['filter[territory]'] = args.territoryFilter;
-    return client.request(`/subscriptions/${args.subscriptionId}/pricePoints`, { params });
+    return client.request(`/subscriptions/${args.subscriptionId}/pricePoints`, { params: pageParams(args, params) });
   },
 };
 
 const getIAPPricePoints: ToolDef = {
   name: 'apple_get_iap_price_points',
   description:
-    'List available price points for an in-app purchase, per territory. Use the returned IDs (with a territory ID) to build the prices for apple_create_iap_offer_code.',
+    'List available price points for an in-app purchase, per territory. Use the returned IDs (with a territory ID) to build the prices for apple_create_iap_offer_code. Set territoryFilter or a small limit: the full list is very large.',
   schema: z.object({
     iapId: z.string().describe('In-App Purchase ID'),
     territoryFilter: z.string().optional().describe('Filter by territory ID, e.g. USA'),
+    ...pageFields(8000),
   }),
   handler: async (client, args) => {
     const params: Record<string, string> = { include: 'territory' };
     if (args.territoryFilter) params['filter[territory]'] = args.territoryFilter;
-    return client.request(`${V2_BASE}/inAppPurchases/${args.iapId}/pricePoints`, { params });
+    return client.request(`${V2_BASE}/inAppPurchases/${args.iapId}/pricePoints`, { params: pageParams(args, params) });
   },
 };
 
@@ -1684,7 +1851,7 @@ const getIAPPricePoints: ToolDef = {
 // 21. Subscription & IAP Offer Codes
 // ═══════════════════════════════════════════
 
-const offerPriceEntry = z.object({
+const offerPriceEntry = z.strictObject({
   territoryId: z.string().describe('Territory ID, e.g. USA'),
   pricePointId: z.string().describe('Price point ID from apple_get_subscription_price_points / apple_get_iap_price_points'),
 });
@@ -1701,11 +1868,13 @@ function buildOfferCodePrices(
   pricePointKey: string,
   pricePointType: string,
 ) {
+  // Apple only accepts IDs of not-yet-created resources in the literal form ${...}.
+  const localId = (index: number) => '${price-' + index + '}';
   return {
-    references: prices.map((_, i) => ({ type: priceType, id: `price-${i}` })),
+    references: prices.map((_, i) => ({ type: priceType, id: localId(i) })),
     included: prices.map((price, i) => ({
       type: priceType,
-      id: `price-${i}`,
+      id: localId(i),
       relationships: {
         territory: { data: { type: 'territories', id: price.territoryId } },
         [pricePointKey]: { data: { type: pricePointType, id: price.pricePointId } },
@@ -1719,9 +1888,10 @@ const listSubscriptionOfferCodes: ToolDef = {
   description: 'List custom/one-time-use offer codes configured for a subscription',
   schema: z.object({
     subscriptionId: z.string().describe('Subscription ID'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
-    return client.request(`/subscriptions/${args.subscriptionId}/offerCodes`);
+    return client.request(`/subscriptions/${args.subscriptionId}/offerCodes`, { params: pageParams(args) });
   },
 };
 
@@ -1776,9 +1946,10 @@ const listIAPOfferCodes: ToolDef = {
   description: 'List custom/one-time-use offer codes configured for an in-app purchase',
   schema: z.object({
     iapId: z.string().describe('In-App Purchase ID'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
-    return client.request(`${V2_BASE}/inAppPurchases/${args.iapId}/offerCodes`);
+    return client.request(`${V2_BASE}/inAppPurchases/${args.iapId}/offerCodes`, { params: pageParams(args) });
   },
 };
 
@@ -1832,9 +2003,10 @@ const listWinBackOffers: ToolDef = {
   description: 'List win-back offers configured for a subscription (offers to bring back churned/expired subscribers)',
   schema: z.object({
     subscriptionId: z.string().describe('Subscription ID'),
+    ...pageFields(),
   }),
   handler: async (client, args) => {
-    return client.request(`/subscriptions/${args.subscriptionId}/winBackOffers`);
+    return client.request(`/subscriptions/${args.subscriptionId}/winBackOffers`, { params: pageParams(args) });
   },
 };
 
@@ -1870,7 +2042,7 @@ export const appleTools: ToolDef[] = [
   // Age Rating & Review Info
   getAgeRating, updateAgeRating, getReviewDetail, updateReviewDetail,
   // Submission
-  listReviewSubmissions, submitForReview, cancelSubmission,
+  listReviewSubmissions, submitForReview, cancelSubmission, releaseVersion,
   // Pricing & Availability
   getAppPricing, getAppPricePoints, setAppPrice, listTerritoryAvailability,
   // Customer Reviews

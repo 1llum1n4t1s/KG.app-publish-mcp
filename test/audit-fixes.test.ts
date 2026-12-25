@@ -472,14 +472,18 @@ test('google_create_release defaults to draft, requires version codes, and prese
   assert.equal(updated[1].releaseNotes[0].text, 'Keep me');
 });
 
-test('google_promote_release preserves unrelated destination releases', async () => {
+test('google_promote_release replaces the previous completed release and keeps the others', async () => {
   const tool = googleTools.find(candidate => candidate.name === 'google_promote_release');
   assert.ok(tool);
   let updated: any[] = [];
   const client = {
     getTrack: async (_packageName: string, _editId: string, track: string) => track === 'beta'
       ? { releases: [{ status: 'completed', versionCodes: ['200'] }] }
-      : { releases: [{ status: 'completed', versionCodes: ['100'], name: 'stable' }] },
+      : { releases: [
+          { status: 'completed', versionCodes: ['100'], name: 'stable' },
+          { status: 'halted', versionCodes: ['150'], userFraction: 0.1 },
+          { status: 'draft', versionCodes: ['300'] },
+        ] },
     updateTrack: async (_packageName: string, _editId: string, _track: string, releases: any[]) => {
       updated = releases;
       return { releases };
@@ -489,7 +493,80 @@ test('google_promote_release preserves unrelated destination releases', async ()
   await tool.handler(client as any, {
     packageName: 'app', editId: 'edit', fromTrack: 'beta', toTrack: 'production',
   });
-  assert.deepEqual(updated.map(release => release.versionCodes), [['100'], ['200']]);
+  assert.deepEqual(updated.map(release => [release.status, release.versionCodes]), [
+    ['halted', ['150']], ['draft', ['300']], ['completed', ['200']],
+  ]);
+
+  // 段階公開では、対象外の利用者へ配信中の completed を残す。
+  await tool.handler(client as any, {
+    packageName: 'app', editId: 'edit', fromTrack: 'beta', toTrack: 'production', userFraction: 0.1,
+  });
+  assert.deepEqual(updated.map(release => [release.status, release.versionCodes]), [
+    ['completed', ['100']], ['halted', ['150']], ['draft', ['300']], ['inProgress', ['200']],
+  ]);
+  assert.equal(tool.schema.safeParse({
+    packageName: 'app', editId: 'edit', fromTrack: 'qa-team', toTrack: 'qa-team',
+  }).success, false);
+});
+
+test('google_create_release completes a staged rollout without keeping two completed releases', async () => {
+  const tool = googleTools.find(candidate => candidate.name === 'google_create_release');
+  assert.ok(tool);
+  let updated: any[] = [];
+  const client = {
+    getTrack: async () => ({
+      releases: [
+        { status: 'completed', versionCodes: ['100'] },
+        { status: 'inProgress', versionCodes: ['200'], userFraction: 0.5 },
+      ],
+    }),
+    updateTrack: async (_packageName: string, _editId: string, _track: string, releases: any[]) => {
+      updated = releases;
+      return { releases };
+    },
+  };
+
+  await tool.handler(client as any, tool.schema.parse({
+    packageName: 'app', editId: 'edit', track: 'production', versionCodes: ['200'], status: 'completed',
+  }));
+  assert.deepEqual(updated, [{ status: 'completed', versionCodes: ['200'] }]);
+});
+
+test('release tools accept a staged rollout on testing tracks and form factor tracks', () => {
+  const create = googleTools.find(candidate => candidate.name === 'google_create_release')!;
+  const promote = googleTools.find(candidate => candidate.name === 'google_promote_release')!;
+  for (const track of ['production', 'wear:production', 'beta', 'qa-team']) {
+    assert.equal(create.schema.safeParse({
+      packageName: 'app', editId: 'edit', track, versionCodes: ['200'], status: 'inProgress', userFraction: 0.5,
+    }).success, true, track);
+    assert.equal(promote.schema.safeParse({
+      packageName: 'app', editId: 'edit', fromTrack: 'internal', toTrack: track, userFraction: 0.5,
+    }).success, true, track);
+  }
+});
+
+test('google_create_one_time_product requires exactly one of buy and rent per purchase option', () => {
+  const tool = googleTools.find(candidate => candidate.name === 'google_create_one_time_product');
+  assert.ok(tool);
+  const accepts = (kind: object) => tool.schema.safeParse({
+    packageName: 'app', productId: 'one', regionsVersion: '2022/02',
+    listings: [{ languageCode: 'en-US', title: 'One', description: 'One' }],
+    purchaseOptions: [{ purchaseOptionId: 'std', regionalConfigs: [{ regionCode: 'US', currency: 'USD', priceMicros: '990000' }], ...kind }],
+  }).success;
+  const rent = { rentalPeriod: 'P30D' };
+  assert.deepEqual([{ buy: {} }, { rent }, {}, { buy: {}, rent }].map(accepts), [true, true, false, false]);
+  // 入れ子の知らない項目も、黙って捨てずに拒否する。
+  assert.equal(accepts({ buy: { multiQuantity: true } }), false);
+});
+
+test('google_update_iap rejects a currency or a price given alone', () => {
+  const tool = googleTools.find(candidate => candidate.name === 'google_update_iap');
+  assert.ok(tool);
+  const accepts = (price: object) => tool.schema.safeParse({ packageName: 'app', sku: 'one', ...price }).success;
+  assert.equal(accepts({}), true);
+  assert.equal(accepts({ defaultPriceCurrencyCode: 'USD', defaultPriceMicros: '990000' }), true);
+  assert.equal(accepts({ defaultPriceCurrencyCode: 'USD' }), false);
+  assert.equal(accepts({ defaultPriceMicros: '990000' }), false);
 });
 
 test('legacy IAP tools auto-convert missing prices only when setting a default price', async () => {
@@ -594,12 +671,12 @@ test('offer code tools send per-territory prices as JSON:API references and incl
           attributes: { name: 'n', customerEligibilities: ['NEW'], offerEligibility: 'STACK_WITH_INTRO_OFFERS', duration: 'ONE_MONTH', offerMode: 'FREE_TRIAL', numberOfPeriods: 1 },
           relationships: {
             subscription: { data: { type: 'subscriptions', id: 'sub' } },
-            prices: { data: [{ type: 'subscriptionOfferCodePrices', id: 'price-0' }, { type: 'subscriptionOfferCodePrices', id: 'price-1' }] },
+            prices: { data: [{ type: 'subscriptionOfferCodePrices', id: '${price-0}' }, { type: 'subscriptionOfferCodePrices', id: '${price-1}' }] },
           },
         },
         included: [
-          { type: 'subscriptionOfferCodePrices', id: 'price-0', relationships: { territory: { data: { type: 'territories', id: 'USA' } }, subscriptionPricePoint: { data: { type: 'subscriptionPricePoints', id: 'pp-1' } } } },
-          { type: 'subscriptionOfferCodePrices', id: 'price-1', relationships: { territory: { data: { type: 'territories', id: 'JPN' } }, subscriptionPricePoint: { data: { type: 'subscriptionPricePoints', id: 'pp-2' } } } },
+          { type: 'subscriptionOfferCodePrices', id: '${price-0}', relationships: { territory: { data: { type: 'territories', id: 'USA' } }, subscriptionPricePoint: { data: { type: 'subscriptionPricePoints', id: 'pp-1' } } } },
+          { type: 'subscriptionOfferCodePrices', id: '${price-1}', relationships: { territory: { data: { type: 'territories', id: 'JPN' } }, subscriptionPricePoint: { data: { type: 'subscriptionPricePoints', id: 'pp-2' } } } },
         ],
       },
     },
@@ -613,12 +690,12 @@ test('offer code tools send per-territory prices as JSON:API references and incl
           attributes: { name: 'n', customerEligibilities: ['NON_SPENDER'] },
           relationships: {
             inAppPurchase: { data: { type: 'inAppPurchases', id: 'iap' } },
-            prices: { data: [{ type: 'inAppPurchaseOfferPrices', id: 'price-0' }, { type: 'inAppPurchaseOfferPrices', id: 'price-1' }] },
+            prices: { data: [{ type: 'inAppPurchaseOfferPrices', id: '${price-0}' }, { type: 'inAppPurchaseOfferPrices', id: '${price-1}' }] },
           },
         },
         included: [
-          { type: 'inAppPurchaseOfferPrices', id: 'price-0', relationships: { territory: { data: { type: 'territories', id: 'USA' } }, pricePoint: { data: { type: 'inAppPurchasePricePoints', id: 'pp-1' } } } },
-          { type: 'inAppPurchaseOfferPrices', id: 'price-1', relationships: { territory: { data: { type: 'territories', id: 'JPN' } }, pricePoint: { data: { type: 'inAppPurchasePricePoints', id: 'pp-2' } } } },
+          { type: 'inAppPurchaseOfferPrices', id: '${price-0}', relationships: { territory: { data: { type: 'territories', id: 'USA' } }, pricePoint: { data: { type: 'inAppPurchasePricePoints', id: 'pp-1' } } } },
+          { type: 'inAppPurchaseOfferPrices', id: '${price-1}', relationships: { territory: { data: { type: 'territories', id: 'JPN' } }, pricePoint: { data: { type: 'inAppPurchasePricePoints', id: 'pp-2' } } } },
         ],
       },
     },

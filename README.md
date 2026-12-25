@@ -10,7 +10,7 @@ Requires **Bun 1.4.5 or later**. Node.js and `npx` are not supported.
 
 ## Features
 
-### Apple App Store Connect (77 tools)
+### Apple App Store Connect (78 tools)
 | Category | Tools |
 |----------|-------|
 | App Management | `apple_list_apps`, `apple_get_app`, `apple_get_app_info`, `apple_update_category` |
@@ -23,7 +23,7 @@ Requires **Bun 1.4.5 or later**. Node.js and `npx` are not supported.
 | Builds | `apple_list_builds`, `apple_assign_build` |
 | Age Rating | `apple_get_age_rating`, `apple_update_age_rating` |
 | Review Info | `apple_get_review_detail`, `apple_update_review_detail` |
-| Submission | `apple_list_review_submissions`, `apple_submit_for_review`, `apple_cancel_submission` |
+| Submission | `apple_list_review_submissions`, `apple_submit_for_review`, `apple_cancel_submission`, `apple_release_version` |
 | Pricing | `apple_get_pricing`, `apple_get_app_price_points`, `apple_set_price`, `apple_list_availability` |
 | Customer Reviews | `apple_list_reviews`, `apple_respond_to_review` |
 | Certificates | `apple_list_certificates`, `apple_create_certificate`, `apple_revoke_certificate` |
@@ -56,9 +56,9 @@ Requires **Bun 1.4.5 or later**. Node.js and `npx` are not supported.
 | Subscriptions | `google_list_subscriptions`, `google_get_subscription`, `google_create_subscription`, `google_archive_subscription`, `google_activate_subscription_base_plan`, `google_deactivate_subscription_base_plan` |
 | One-time Products² | `google_list_one_time_products`, `google_get_one_time_product`, `google_create_one_time_product`, `google_update_one_time_product`, `google_delete_one_time_product`, `google_activate_purchase_option`, `google_deactivate_purchase_option` |
 
-¹ An empty result for an app with visible reviews usually means the service account lacks the **"Reply to reviews"** permission (Play Console → Users and permissions); the API returns no error. Only recent reviews are returned; use `pageToken` for more.
+¹ `google_list_reviews` returns only reviews of production versions that have a comment and were created or modified within the last week; `pageToken` pages within that range. Older reviews are available as CSV from Play Console. If a matching review is missing, check that the service account has the **"Reply to reviews"** permission (Play Console → Users and permissions).
 
-² One-time Products (`monetization.onetimeproducts`) is Play's newer buy/rent model, separate from `inappproducts`. `google_create_one_time_product` rejects existing IDs (use `google_update_one_time_product`). Purchase options start active; `google_deactivate_purchase_option` pulls one without deleting the product.
+² One-time Products (`monetization.onetimeproducts`) is Play's newer buy/rent model, separate from `inappproducts`. `google_create_one_time_product` rejects existing IDs (use `google_update_one_time_product`). Purchase options start as drafts: put them on sale with `google_activate_purchase_option`; `google_deactivate_purchase_option` pulls one without deleting the product.
 
 ³ Only for enterprise apps using self-hosted Google Cloud KMS keys.
 
@@ -122,11 +122,15 @@ Add to `.mcp.json` in your project root ([Claude Code MCP docs](https://code.cla
 
 `apple_list_apps` → `apple_create_version` → `apple_update_version_localization` → `apple_assign_build` → `apple_update_review_detail` → `apple_submit_for_review`.
 
+A version with `releaseType` `MANUAL` is not published on approval: when `apple_list_versions` shows `PENDING_DEVELOPER_RELEASE`, publish it with `apple_release_version`.
+
 To submit a draft prepared in App Store Connect (for example a version plus subscriptions), pass its `submissionId` with `appId`, `versionId` and `platform`; all its items are submitted. If the final request fails or times out, the submission is kept and its ID reported: check App Store Connect, then retry with the same `submissionId` (one already in review is returned unchanged).
 
 ### Release an Android app
 
 `google_create_edit` → `google_update_listing` → `google_upload_bundle` → `google_create_release` → `google_validate_edit` → `google_commit_edit`.
+
+`google_create_release` needs `versionCodes` and defaults to a draft: to publish, set `status` to `completed`, or to `inProgress` with `userFraction` for a staged rollout.
 
 ## License
 

@@ -32,5 +32,10 @@ export function formatGoogleApiError(error: unknown): string {
   const statusText = status != null && !message.includes(String(status)) ? ` (HTTP ${status})` : '';
   if (payload === undefined) return `${message}${statusText}`;
 
-  return `${message}${statusText}\nGoogle Play API: ${JSON.stringify(payload)}`;
+  // Google の 403 は、認証は通ったがアプリへの権限が無い場合も短い文面だけなので、直す場所を添える。
+  const hint = message.includes('caller does not have permission')
+    ? '\nHint: the credentials work, but this account has no access to the app or operation. ' +
+      'Grant it in Play Console → Users and permissions (for a service account, invite its email address).'
+    : '';
+  return `${message}${statusText}\nGoogle Play API: ${JSON.stringify(payload)}${hint}`;
 }

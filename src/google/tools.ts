@@ -38,11 +38,20 @@ function stagedRolloutLead(track: string, rollout: androidpublisher_v3.Schema$Tr
   );
 }
 
+/**
+ * Google rejects a track with more than one completed release (releasesTooManyCompletedReleases),
+ * so a new completed release takes the place of the previous one. Everything else is kept: during a
+ * staged rollout the completed release still serves the users outside the rollout.
+ */
 function upsertTrackRelease(
   releases: androidpublisher_v3.Schema$TrackRelease[] | null | undefined,
   release: androidpublisher_v3.Schema$TrackRelease,
 ): androidpublisher_v3.Schema$TrackRelease[] {
-  const updated = [...(releases ?? [])];
+  const updated = (releases ?? []).filter(candidate =>
+    release.status !== 'completed' ||
+    candidate.status !== 'completed' ||
+    haveSameVersionCodes(candidate.versionCodes, release.versionCodes),
+  );
   const index = updated.findIndex(candidate => haveSameVersionCodes(candidate.versionCodes, release.versionCodes));
   if (index >= 0) {
     updated[index] = release;
@@ -96,7 +105,7 @@ const createEdit: ToolDef = {
 
 const commitEdit: ToolDef = {
   name: 'google_commit_edit',
-  description: 'Commit all pending changes in an edit session. This publishes the changes.',
+  description: 'Commit all pending changes in an edit session. Store listing changes and releases with status completed or inProgress go live after Google processes them; draft releases stay unpublished.',
   schema: z.object({
     packageName: z.string().describe('Android package name'),
     editId: z.string().describe('Edit ID from google_create_edit'),
@@ -138,7 +147,7 @@ const deleteEdit: ToolDef = {
 // ═══════════════════════════════════════════
 
 const enrollAppSigningSchema = z
-  .object({
+  .strictObject({
     packageName: z.string().min(1).describe('Android package name or Google Play app ID'),
     enrollmentType: z
       .enum(['new', 'existing'])
@@ -369,6 +378,11 @@ const updateTesters: ToolDef = {
 // 6. Images (Screenshots, Icons, Feature Graphics)
 // ═══════════════════════════════════════════
 
+const imageTypeSchema = z.enum([
+  'featureGraphic', 'icon', 'phoneScreenshots', 'sevenInchScreenshots',
+  'tenInchScreenshots', 'tvBanner', 'tvScreenshots', 'wearScreenshots',
+]).describe('Image type');
+
 const listImages: ToolDef = {
   name: 'google_list_images',
   description: 'List uploaded images of a specific type',
@@ -376,10 +390,7 @@ const listImages: ToolDef = {
     packageName: z.string().describe('Android package name'),
     editId: z.string().describe('Edit ID'),
     language: z.string().describe('Language code'),
-    imageType: z.enum([
-      'featureGraphic', 'icon', 'phoneScreenshots', 'sevenInchScreenshots',
-      'tenInchScreenshots', 'tvBanner', 'tvScreenshots', 'wearScreenshots',
-    ]).describe('Image type'),
+    imageType: imageTypeSchema,
   }),
   handler: async (client, args) => {
     return client.listImages(args.packageName, args.editId, args.language, args.imageType);
@@ -393,10 +404,7 @@ const uploadImage: ToolDef = {
     packageName: z.string().describe('Android package name'),
     editId: z.string().describe('Edit ID'),
     language: z.string().describe('Language code'),
-    imageType: z.enum([
-      'featureGraphic', 'icon', 'phoneScreenshots', 'sevenInchScreenshots',
-      'tenInchScreenshots', 'tvBanner', 'tvScreenshots', 'wearScreenshots',
-    ]).describe('Image type'),
+    imageType: imageTypeSchema,
     imagePath: z.string().describe('Local path to the image file'),
   }),
   handler: async (client, args) => {
@@ -413,7 +421,7 @@ const deleteImage: ToolDef = {
     packageName: z.string().describe('Android package name'),
     editId: z.string().describe('Edit ID'),
     language: z.string().describe('Language code'),
-    imageType: z.string().describe('Image type'),
+    imageType: imageTypeSchema,
     imageId: z.string().describe('Image ID to delete'),
   }),
   handler: async (client, args) => {
@@ -431,7 +439,7 @@ const deleteAllImages: ToolDef = {
     packageName: z.string().describe('Android package name'),
     editId: z.string().describe('Edit ID'),
     language: z.string().describe('Language code'),
-    imageType: z.string().describe('Image type'),
+    imageType: imageTypeSchema,
   }),
   handler: async (client, args) => {
     await client.deleteAllImages(args.packageName, args.editId, args.language, args.imageType);
@@ -445,7 +453,7 @@ const deleteAllImages: ToolDef = {
 
 const listTracks: ToolDef = {
   name: 'google_list_tracks',
-  description: 'List all release tracks (internal, alpha, beta, production)',
+  description: 'List all release tracks (internal, alpha, beta, production and custom closed testing tracks)',
   schema: z.object({
     packageName: z.string().describe('Android package name'),
     editId: z.string().describe('Edit ID'),
@@ -461,7 +469,7 @@ const getTrack: ToolDef = {
   schema: z.object({
     packageName: z.string().describe('Android package name'),
     editId: z.string().describe('Edit ID'),
-    track: z.enum(['internal', 'alpha', 'beta', 'production']).describe('Track name'),
+    track: z.string().min(1).describe('Track name (internal, alpha, beta, production, or a custom closed testing track name from google_list_tracks)'),
   }),
   handler: async (client, args) => {
     return client.getTrack(args.packageName, args.editId, args.track);
@@ -471,18 +479,18 @@ const getTrack: ToolDef = {
 const createRelease: ToolDef = {
   name: 'google_create_release',
   description:
-    'Create or update a release on a track without discarding the track\'s other active releases. Defaults to draft; version codes are required.',
+    'Create or update a release on a track. A completed release replaces the previous completed one, so versionCodes must also list any older version codes to keep serving; draft and halted releases are kept, and an ongoing staged rollout of other version codes is never replaced. Defaults to draft; version codes are required.',
   schema: z.object({
     packageName: z.string().describe('Android package name'),
     editId: z.string().describe('Edit ID'),
-    track: z.enum(['internal', 'alpha', 'beta', 'production']).describe('Target track'),
+    track: z.string().min(1).describe('Target track (internal, alpha, beta, production, or a custom closed testing track name from google_list_tracks)'),
     versionCodes: z.array(z.string().regex(/^[1-9]\d*$/, 'Version codes must be positive integer strings')).min(1).describe('Version codes to include'),
-    releaseNotes: z.array(z.object({
+    releaseNotes: z.array(z.strictObject({
       language: z.string(),
       text: z.string(),
     })).optional().describe('Release notes per language'),
     status: z.enum(['draft', 'halted', 'completed', 'inProgress']).default('draft'),
-    userFraction: z.number().gt(0).lt(1).optional().describe('Staged rollout fraction (greater than 0 and less than 1, only for production)'),
+    userFraction: z.number().gt(0).lt(1).optional().describe('Staged rollout fraction (greater than 0 and less than 1; for inProgress and halted)'),
     releaseName: z.string().optional().describe('Release name/label'),
   }).superRefine((args, ctx) => {
     const staged = args.status === 'inProgress' || args.status === 'halted';
@@ -498,13 +506,6 @@ const createRelease: ToolDef = {
         code: 'custom',
         path: ['userFraction'],
         message: `userFraction cannot be set when status is ${args.status}`,
-      });
-    }
-    if (args.userFraction !== undefined && args.track !== 'production') {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['track'],
-        message: 'Staged rollouts are only supported on the production track',
       });
     }
   }),
@@ -542,17 +543,21 @@ const createRelease: ToolDef = {
 
 const promoteRelease: ToolDef = {
   name: 'google_promote_release',
-  description: 'Promote a release from one track to another (e.g. beta → production)',
+  description: 'Promote a release from one track to another (e.g. beta → production). Without userFraction it becomes the completed release of the target track and replaces the previous completed one.',
   schema: z.object({
     packageName: z.string().describe('Android package name'),
     editId: z.string().describe('Edit ID'),
-    fromTrack: z.enum(['internal', 'alpha', 'beta']).describe('Source track'),
-    toTrack: z.enum(['alpha', 'beta', 'production']).describe('Target track'),
-    userFraction: z.number().gt(0).lt(1).optional().describe('Staged rollout fraction for production (greater than 0 and less than 1)'),
-    releaseNotes: z.array(z.object({
+    fromTrack: z.string().min(1).describe('Source track (internal, alpha, beta, production, or a custom closed testing track name from google_list_tracks)'),
+    toTrack: z.string().min(1).describe('Target track (internal, alpha, beta, production, or a custom closed testing track name from google_list_tracks)'),
+    userFraction: z.number().gt(0).lt(1).optional().describe('Staged rollout fraction on the target track (greater than 0 and less than 1)'),
+    releaseNotes: z.array(z.strictObject({
       language: z.string(),
       text: z.string(),
     })).optional(),
+  }).superRefine((args, ctx) => {
+    if (args.fromTrack === args.toTrack) {
+      ctx.addIssue({ code: 'custom', path: ['toTrack'], message: 'toTrack must differ from fromTrack' });
+    }
   }),
   handler: async (client, args) => {
     // Select the newest active source release without relying on API array order.
@@ -646,7 +651,7 @@ const uploadApk: ToolDef = {
 const listReviews: ToolDef = {
   name: 'google_list_reviews',
   description:
-    'List user reviews for an app. Note: the Play Developer API reviews.list endpoint only surfaces recent reviews and requires the "Reply to reviews" account permission for the linked service account (Play Console → Users and permissions). If this returns an empty array for an app with visible reviews in Play Console, verify that permission first, then use pageToken to page through more results.',
+    'List user reviews for an app. The Play Developer API only returns reviews of production versions that have a comment and were created or modified within the last week; older reviews can only be downloaded as CSV from Play Console. pageToken pages within that range. If a review that meets these conditions is missing, check that the linked service account has the "Reply to reviews" account permission (Play Console → Users and permissions).',
   schema: z.object({
     packageName: z.string().describe('Android package name'),
     maxResults: z.number().optional().describe('Max reviews to return per page (API max is 100)'),
@@ -759,8 +764,16 @@ const updateInAppProduct: ToolDef = {
     title: z.string().optional().describe('Product title (for default language)'),
     description: z.string().optional().describe('Product description (for default language)'),
     status: z.enum(['active', 'inactive']).optional(),
-    defaultPriceCurrencyCode: z.string().optional().describe('Currency code'),
-    defaultPriceMicros: z.string().optional().describe('Price in micros'),
+    defaultPriceCurrencyCode: z.string().min(1).optional().describe('Currency code (requires defaultPriceMicros)'),
+    defaultPriceMicros: z.string().min(1).optional().describe('Price in micros (requires defaultPriceCurrencyCode)'),
+  }).superRefine((args, ctx) => {
+    if ((args.defaultPriceCurrencyCode === undefined) !== (args.defaultPriceMicros === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [args.defaultPriceMicros === undefined ? 'defaultPriceMicros' : 'defaultPriceCurrencyCode'],
+        message: 'defaultPriceCurrencyCode and defaultPriceMicros must be set together',
+      });
+    }
   }),
   handler: async (client, args) => {
     const product: androidpublisher_v3.Schema$InAppProduct = {};
@@ -855,12 +868,12 @@ const createSubscription: ToolDef = {
       .describe('Subscription product ID, e.g. com.example.app.pro_monthly'),
     listings: z
       .array(
-        z.object({
+        z.strictObject({
           languageCode: z.string().describe('BCP-47 locale code, e.g. en-US'),
           title: z.string().describe('Localized subscription title (max 30 chars)'),
           description: z
             .string()
-            .describe('Localized description (max 80 chars)'),
+            .describe('Localized description (max 200 chars)'),
           benefits: z
             .array(z.string())
             .optional()
@@ -871,12 +884,12 @@ const createSubscription: ToolDef = {
       .describe('At least one localization is required'),
     basePlans: z
       .array(
-        z.object({
+        z.strictObject({
           basePlanId: z
             .string()
             .describe('Stable base plan id, e.g. pro-monthly'),
           autoRenewing: z
-            .object({
+            .strictObject({
               billingPeriodDuration: z
                 .string()
                 .describe('ISO 8601 duration, e.g. P1M, P3M, P1Y'),
@@ -903,7 +916,7 @@ const createSubscription: ToolDef = {
             .describe('Auto-renewing billing config. Use this for standard monthly/yearly subs.'),
           regionalConfigs: z
             .array(
-              z.object({
+              z.strictObject({
                 regionCode: z.string().describe('ISO 3166-1 alpha-2 region, e.g. US'),
                 newSubscriberAvailability: z.boolean().optional().default(true),
                 priceMicros: z
@@ -941,7 +954,6 @@ const createSubscription: ToolDef = {
       basePlans: args.basePlans.map((bp: any) => {
         return {
           basePlanId: bp.basePlanId,
-          state: 'DRAFT',
           autoRenewingBasePlanType: {
             billingPeriodDuration: bp.autoRenewing.billingPeriodDuration,
             gracePeriodDuration: bp.autoRenewing.gracePeriodDuration,
@@ -1026,17 +1038,17 @@ const getOneTimeProduct: ToolDef = {
   },
 };
 
-const oneTimeProductPurchaseOptionSchema = z.object({
+const oneTimeProductPurchaseOptionSchema = z.strictObject({
   purchaseOptionId: z.string().describe('Stable purchase option id, e.g. buy-standard'),
   buy: z
-    .object({
+    .strictObject({
       legacyCompatible: z.boolean().optional().describe('Marks this as the single "buy" option usable by legacy PBL flows'),
       multiQuantityEnabled: z.boolean().optional(),
     })
     .optional()
     .describe('Configures this as a one-time buy option. Mutually exclusive with rent.'),
   rent: z
-    .object({
+    .strictObject({
       rentalPeriod: z.string().describe('ISO 8601 duration the entitlement lasts, e.g. P30D'),
       expirationPeriod: z.string().optional().describe('ISO 8601 duration after consumption starts before the entitlement is revoked, e.g. P2D'),
     })
@@ -1044,16 +1056,20 @@ const oneTimeProductPurchaseOptionSchema = z.object({
     .describe('Configures this as a rental option. Mutually exclusive with buy.'),
   regionalConfigs: z
     .array(
-      z.object({
+      z.strictObject({
         regionCode: z.string().describe('ISO 3166-1 alpha-2 region, e.g. US'),
         priceMicros: z.string().describe('Price in micros, e.g. 3990000 for $3.99'),
         currency: z.string().describe('ISO 4217 currency code, e.g. USD'),
-        availability: z.enum(['AVAILABLE', 'NOT_AVAILABLE']).optional().default('AVAILABLE'),
+        availability: z.enum(['AVAILABLE', 'NO_LONGER_AVAILABLE', 'AVAILABLE_IF_RELEASED', 'AVAILABLE_FOR_OFFERS_ONLY']).optional().default('AVAILABLE').describe('NO_LONGER_AVAILABLE is only valid for a region that was AVAILABLE before'),
       }),
     )
     .min(1)
     .describe('At least one region price is required'),
   offerTags: z.array(z.string()).optional(),
+}).superRefine((option, ctx) => {
+  if ((option.buy === undefined) === (option.rent === undefined)) {
+    ctx.addIssue({ code: 'custom', message: 'Set exactly one of buy or rent' });
+  }
 });
 
 const oneTimeProductBody = {
@@ -1061,7 +1077,7 @@ const oneTimeProductBody = {
   productId: z.string().describe('One-time product ID, e.g. com.example.app.remove_ads'),
   listings: z
     .array(
-      z.object({
+      z.strictObject({
         languageCode: z.string().describe('BCP-47 locale code, e.g. en-US'),
         title: z.string().describe('Localized title (max 55 chars)'),
         description: z.string().describe('Localized description (max 200 chars)'),
@@ -1112,7 +1128,7 @@ function buildOneTimeProduct(args: any): androidpublisher_v3.Schema$OneTimeProdu
 const createOneTimeProduct: ToolDef = {
   name: 'google_create_one_time_product',
   description:
-    'Create a new one-time product (buy or rent) on Google Play using the monetization.onetimeproducts API. Existing product IDs are rejected; use google_update_one_time_product to modify one. Purchase options are created ACTIVE by default.',
+    'Create a new one-time product (buy or rent) on Google Play using the monetization.onetimeproducts API. Existing product IDs are rejected; use google_update_one_time_product to modify one. Purchase options are created as DRAFT and are not for sale until google_activate_purchase_option is called.',
   schema: z.object(oneTimeProductBody),
   handler: async (client, args) => {
     const body = buildOneTimeProduct(args);

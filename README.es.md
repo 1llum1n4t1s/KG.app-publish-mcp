@@ -24,7 +24,7 @@ Usa este MCP cuando necesites:
 
 ## Funciones
 
-### Apple App Store Connect (77 herramientas)
+### Apple App Store Connect (78 herramientas)
 | Categoría | Herramientas |
 |----------|-------|
 | Gestión de apps | `apple_list_apps`, `apple_get_app`, `apple_get_app_info`, `apple_update_category` |
@@ -37,7 +37,7 @@ Usa este MCP cuando necesites:
 | Compilaciones | `apple_list_builds`, `apple_assign_build` |
 | Clasificación por edad | `apple_get_age_rating`, `apple_update_age_rating` |
 | Información de revisión | `apple_get_review_detail`, `apple_update_review_detail` |
-| Envío | `apple_list_review_submissions`, `apple_submit_for_review`, `apple_cancel_submission` |
+| Envío | `apple_list_review_submissions`, `apple_submit_for_review`, `apple_cancel_submission`, `apple_release_version` |
 | Precios | `apple_get_pricing`, `apple_get_app_price_points`, `apple_set_price`, `apple_list_availability` |
 | Reseñas de clientes | `apple_list_reviews`, `apple_respond_to_review` |
 | Certificados | `apple_list_certificates`, `apple_create_certificate`, `apple_revoke_certificate` |
@@ -70,9 +70,9 @@ Usa este MCP cuando necesites:
 | Suscripciones | `google_list_subscriptions`, `google_get_subscription`, `google_create_subscription`, `google_archive_subscription`, `google_activate_subscription_base_plan`, `google_deactivate_subscription_base_plan` |
 | Productos de pago único² | `google_list_one_time_products`, `google_get_one_time_product`, `google_create_one_time_product`, `google_update_one_time_product`, `google_delete_one_time_product`, `google_activate_purchase_option`, `google_deactivate_purchase_option` |
 
-¹ Si `google_list_reviews` devuelve un array vacío para una app que tiene reseñas visibles en Play Console, comprueba primero que la cuenta de servicio vinculada tenga el permiso de cuenta **"Responder a las reseñas"** (Play Console → Usuarios y permisos): la API no genera un error específico cuando falta el permiso, simplemente no devuelve resultados. Ten en cuenta también que el endpoint solo muestra las reseñas recientes; usa `pageToken` para paginar y obtener más.
+¹ `google_list_reviews` solo devuelve reseñas de versiones de producción que tengan comentario y se hayan creado o modificado durante la última semana; `pageToken` pagina dentro de ese intervalo. Las reseñas anteriores se pueden descargar en CSV desde Play Console. Si falta una reseña que cumple estas condiciones, comprueba que la cuenta de servicio vinculada tenga el permiso de cuenta **"Responder a las reseñas"** (Play Console → Usuarios y permisos).
 
-² Los productos de pago único (`monetization.onetimeproducts`) son el modelo de compra más reciente de Google Play para artículos de compra o alquiler, distinto de la antigua API `inappproducts`. `google_create_one_time_product` rechaza los ID de producto existentes; usa `google_update_one_time_product` para actualizar. Las opciones de compra se crean activas de forma predeterminada; usa `google_deactivate_purchase_option` para retirar una sin eliminar el producto.
+² Los productos de pago único (`monetization.onetimeproducts`) son el modelo de compra más reciente de Google Play para artículos de compra o alquiler, distinto de la antigua API `inappproducts`. `google_create_one_time_product` rechaza los ID de producto existentes; usa `google_update_one_time_product` para actualizar. Las opciones de compra se crean como borrador; usa `google_activate_purchase_option` para ponerlas a la venta y `google_deactivate_purchase_option` para retirar una sin eliminar el producto.
 
 ³ Las herramientas de Play App Signing solo admiten apps empresariales que usen claves de Google Cloud KMS autoalojadas. La inscripción y la rotación con firma gestionada por Google estándar siguen siendo operaciones de Play Console.
 
@@ -183,6 +183,7 @@ Code; elimina las entradas de la plataforma o el método de autenticación que n
 6. apple_assign_build → asociar la compilación a la versión
 7. apple_update_review_detail → definir los datos de contacto del revisor
 8. apple_submit_for_review → ¡enviar!
+9. apple_release_version → con releaseType MANUAL, publicar la app una vez aprobada
 ```
 
 Si ya preparaste un envío a revisión en App Store Connect (por ejemplo,

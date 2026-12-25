@@ -18,7 +18,7 @@
 | `src/auth.ts` | Google OAuth を行い保存トークンを書く | `~/.app-publish-mcp/google.json` だけに書く |
 | `src/i18n.ts` + `src/locales/` | 人が読む文章を9言語で返す | アシスタントへ返す文章は英語のまま |
 
-レジストリは Apple 77件・Google 47件のツールを持つ。プロンプトは `app_release_checklist`・`app_store_optimization`、リソースは `app-publish://config`・`app-publish://supported-platforms`。npm の tarball には `dist`（`dist/locales` を含む）、`package.json`、`LICENSE`、各言語の README が入る。
+レジストリは Apple 78件・Google 47件のツールを持つ。プロンプトは `app_release_checklist`・`app_store_optimization`、リソースは `app-publish://config`・`app-publish://supported-platforms`。npm の tarball には `dist`（`dist/locales` を含む）、`package.json`、`LICENSE`、各言語の README が入る。
 
 ## 実行時のデータの流れ
 

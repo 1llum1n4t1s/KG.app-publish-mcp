@@ -24,7 +24,7 @@ Use este MCP quando precisar:
 
 ## Recursos
 
-### Apple App Store Connect (77 ferramentas)
+### Apple App Store Connect (78 ferramentas)
 | Categoria | Ferramentas |
 |----------|-------|
 | Gerenciamento de apps | `apple_list_apps`, `apple_get_app`, `apple_get_app_info`, `apple_update_category` |
@@ -37,7 +37,7 @@ Use este MCP quando precisar:
 | Builds | `apple_list_builds`, `apple_assign_build` |
 | Classificação etária | `apple_get_age_rating`, `apple_update_age_rating` |
 | Informações de revisão | `apple_get_review_detail`, `apple_update_review_detail` |
-| Envio | `apple_list_review_submissions`, `apple_submit_for_review`, `apple_cancel_submission` |
+| Envio | `apple_list_review_submissions`, `apple_submit_for_review`, `apple_cancel_submission`, `apple_release_version` |
 | Preços | `apple_get_pricing`, `apple_get_app_price_points`, `apple_set_price`, `apple_list_availability` |
 | Avaliações de clientes | `apple_list_reviews`, `apple_respond_to_review` |
 | Certificados | `apple_list_certificates`, `apple_create_certificate`, `apple_revoke_certificate` |
@@ -70,9 +70,9 @@ Use este MCP quando precisar:
 | Assinaturas | `google_list_subscriptions`, `google_get_subscription`, `google_create_subscription`, `google_archive_subscription`, `google_activate_subscription_base_plan`, `google_deactivate_subscription_base_plan` |
 | Produtos de compra única² | `google_list_one_time_products`, `google_get_one_time_product`, `google_create_one_time_product`, `google_update_one_time_product`, `google_delete_one_time_product`, `google_activate_purchase_option`, `google_deactivate_purchase_option` |
 
-¹ Se `google_list_reviews` retornar um array vazio para um app que tem avaliações visíveis no Play Console, verifique primeiro se a conta de serviço vinculada tem a permissão de conta **"Responder a avaliações"** (Play Console → Usuários e permissões) — a API não gera um erro específico quando falta a permissão, ela apenas não retorna resultados. Observe também que o endpoint só expõe avaliações recentes; use `pageToken` para paginar e obter mais.
+¹ `google_list_reviews` retorna somente avaliações de versões de produção que tenham comentário e tenham sido criadas ou modificadas na última semana; `pageToken` pagina dentro desse intervalo. As avaliações mais antigas podem ser baixadas em CSV no Play Console. Se faltar uma avaliação que atenda a essas condições, verifique se a conta de serviço vinculada tem a permissão de conta **"Responder a avaliações"** (Play Console → Usuários e permissões).
 
-² Produtos de compra única (`monetization.onetimeproducts`) são o modelo de compra mais recente do Google Play para itens de compra ou aluguel, distinto da API mais antiga `inappproducts`. `google_create_one_time_product` rejeita IDs de produto existentes; use `google_update_one_time_product` para atualizações. As opções de compra são criadas ativas por padrão; use `google_deactivate_purchase_option` para retirar uma sem excluir o produto.
+² Produtos de compra única (`monetization.onetimeproducts`) são o modelo de compra mais recente do Google Play para itens de compra ou aluguel, distinto da API mais antiga `inappproducts`. `google_create_one_time_product` rejeita IDs de produto existentes; use `google_update_one_time_product` para atualizações. As opções de compra são criadas como rascunho; use `google_activate_purchase_option` para colocá-las à venda e `google_deactivate_purchase_option` para retirar uma sem excluir o produto.
 
 ³ As ferramentas do Play App Signing só oferecem suporte a apps corporativos que usam chaves do Google Cloud KMS hospedadas pelo próprio cliente. A inscrição e a rotação com assinatura gerenciada pelo Google padrão continuam sendo operações do Play Console.
 
@@ -183,6 +183,7 @@ Code; remova as entradas de uma plataforma ou de um método de autenticação qu
 6. apple_assign_build → associar o build à versão
 7. apple_update_review_detail → definir as informações de contato do revisor
 8. apple_submit_for_review → enviar!
+9. apple_release_version → com releaseType MANUAL, publicar o app após a aprovação
 ```
 
 Se você já preparou um envio para revisão no App Store Connect (por exemplo,

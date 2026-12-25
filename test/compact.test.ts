@@ -144,14 +144,17 @@ test('apple_list_review_submissions filters by app, states and limit and keeps l
   const raw = await tool('apple_list_review_submissions').handler(client as any,
     { appId: 'app', states: ['READY_FOR_REVIEW', 'WAITING_FOR_REVIEW'], limit: 5 });
   assert.equal(calls[0].path, '/reviewSubmissions');
+  const contents = {
+    include: 'items,appStoreVersionForReview', 'fields[appStoreVersions]': 'versionString,platform,appVersionState', 'limit[items]': '50',
+  };
   assert.deepEqual(calls[0].options.params, {
-    'filter[app]': 'app', 'filter[state]': 'READY_FOR_REVIEW,WAITING_FOR_REVIEW', limit: '5',
+    ...contents, 'filter[app]': 'app', 'filter[state]': 'READY_FOR_REVIEW,WAITING_FOR_REVIEW', limit: '5',
   });
   const shaped = formatAppleResult(raw) as any;
   assert.equal(shaped.links.next, 'https://x/reviewSubmissions?cursor=c');
   assert.equal(shaped.data[0].links, undefined);
   await tool('apple_list_review_submissions').handler(client as any, { appId: 'app' });
-  assert.deepEqual(calls[1].options.params, { 'filter[app]': 'app' });
+  assert.deepEqual(calls[1].options.params, { ...contents, 'filter[app]': 'app' });
 });
 
 test('apple_add_build_to_beta_groups / apple_remove_build_from_beta_groups call each group relationship', async () => {
@@ -224,4 +227,51 @@ test('apple_set_build_whats_new PATCHes an existing locale and POSTs a missing o
     },
   });
   assert.equal(tool('apple_set_build_whats_new').schema.safeParse({ buildId: 'b', locale: 'ja', whatsNew: '' }).success, false);
+});
+
+test('Apple list tools take the next page from a cursor value or from links.next', async () => {
+  const tool = appleTools.find(candidate => candidate.name === 'apple_list_beta_testers')!;
+  const sent: any[] = [];
+  const client = { request: async (path: string, options: any) => { sent.push([path, options.params]); return { data: [] }; } };
+  const next = 'https://api.appstoreconnect.apple.com/v1/betaTesters?cursor=AB%3D%3D.x&limit=2';
+
+  await tool.handler(client as any, tool.schema.parse({ appId: '1', limit: 2, cursor: 'AB==.x' }));
+  await tool.handler(client as any, tool.schema.parse({ appId: '1', limit: 2, cursor: next }));
+  const expected = ['/betaTesters', { 'filter[apps]': '1', limit: '2', cursor: 'AB==.x' }];
+  assert.deepEqual(sent, [expected, expected]);
+  await assert.rejects(tool.handler(client as any, { cursor: 'https://api.appstoreconnect.apple.com/v1/betaTesters' }), /no "cursor" parameter/);
+});
+
+test('apple_get_pricing joins prices with their territory and price point', async () => {
+  const tool = appleTools.find(candidate => candidate.name === 'apple_get_pricing')!;
+  const price = {
+    type: 'appPrices', id: 'p', attributes: { startDate: '2027-01-01', endDate: null },
+    relationships: {
+      territory: { data: { type: 'territories', id: 'JPN' } },
+      appPricePoint: { data: { type: 'appPricePoints', id: 'pp' } },
+    },
+  };
+  const responses: Record<string, any> = {
+    '/apps/1/appPriceSchedule': { data: { id: 's', relationships: { baseTerritory: { data: { type: 'territories', id: 'USA' } } } } },
+    '/appPriceSchedules/s/manualPrices': {
+      data: [price],
+      included: [
+        { type: 'territories', id: 'JPN', attributes: { currency: 'JPY' } },
+        { type: 'appPricePoints', id: 'pp', attributes: { customerPrice: '160', proceeds: '112' } },
+      ],
+      links: { next: 'https://example.com' }, meta: { paging: { total: 201 } },
+    },
+    '/appPriceSchedules/s/automaticPrices': { data: [] },
+  };
+  const client = { request: async (path: string) => responses[path] };
+
+  assert.deepEqual(await tool.handler(client as any, { appId: '1' }), {
+    priceScheduleId: 's',
+    baseTerritory: 'USA',
+    manualPrices: {
+      total: 201, hasMore: true,
+      prices: [{ territory: 'JPN', currency: 'JPY', customerPrice: '160', proceeds: '112', startDate: '2027-01-01', endDate: null, pricePointId: 'pp' }],
+    },
+    automaticPrices: { total: 0, hasMore: false, prices: [] },
+  });
 });

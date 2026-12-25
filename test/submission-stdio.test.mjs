@@ -33,6 +33,8 @@ for (const lostResponse of [false, true]) {
         const invalid = await client.callTool({ name: tool.name, arguments: { ...args, submissionId } });
         assert.equal(invalid.isError, true, '空の下書きIDで新規提出に進んではいけない');
       }
+      const unknownArgument = await client.callTool({ name: tool.name, arguments: { ...args, submisionId: 'draft' } });
+      assert.equal(unknownArgument.isError, true, '知らない引数を黙って捨てて提出してはいけない');
       const first = await client.callTool({ name: tool.name, arguments: args });
       const firstText = first.content.map(item => item.text ?? '').join('\n');
       if (lostResponse) {
@@ -205,7 +207,7 @@ test('ビルド済みstdio: MCP経由でもGoogleツールの相互制約を検�
     for (const [name, args, message] of [
       ['google_create_release', { ...release, status: 'inProgress' }, /userFraction is required/],
       ['google_create_release', { ...release, status: 'draft', userFraction: 0.1 }, /userFraction cannot be set/],
-      ['google_create_release', { ...release, track: 'beta', status: 'inProgress', userFraction: 0.1 }, /only supported on the production track/],
+      ['google_promote_release', { packageName: 'com.example.fixture', editId: 'edit', fromTrack: 'beta', toTrack: 'beta' }, /toTrack must differ/],
       ['google_enroll_app_signing', { ...enroll, enrollmentType: 'new' }, /pemCertificatePath is required/],
       ['google_enroll_app_signing', { ...enroll, enrollmentType: 'existing', pemCertificatePath: 'cert.pem' }, /pemCertificatePath/],
     ]) {

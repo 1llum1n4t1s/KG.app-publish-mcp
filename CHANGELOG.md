@@ -1,4 +1,44 @@
 # 変更履歴
+## 未リリース
+
+### App Store Connect
+
+- `apple_create_subscription_offer_code` と `apple_create_iap_offer_code` が送る価格の ID を Apple の求める `${...}` 形式に直し、オファーコードを作成できない問題を修正しました。
+- `apple_list_beta_testers` に `appId` を渡すとエラーになる問題を修正しました。
+- `apple_update_age_rating` を現在の年齢区分の項目に合わせました。廃止された `gamblingAndContests` は受け付けず、`gambling`（真偽値）と `contests`（頻度）に分けて指定します。以前は指定できなかった `socialMedia`（未回答だと Apple が審査提出を拒否します）なども指定できます。
+- `apple_get_app_info` がカテゴリと年齢区分の内容を返すようにしました。
+- `apple_get_pricing` は基準地域と、地域ごとの通貨・価格・収益・期間を返します。`territoryFilter` で地域を絞れます。応答の形が変わりました。
+- `apple_list_availability` は最大50件だった地域を全件、地域 ID 付きで返します。応答の形が変わりました。
+- Apple の一覧ツールに `limit` と `cursor` を追加し、2ページ目以降を取得できるようにしました。`cursor` には前の応答の `links.next` をそのまま渡せます。`limit` は API の上限を超えると入力エラーになります。
+- `apple_list_subscription_groups` がグループ内のサブスクリプション（ID を含む）も返すようにしました。
+- `apple_create_beta_group` で `publicLinkLimit` を指定すると、公開リンクの人数制限も有効にします。
+- `apple_update_accessibility_declaration` に `publish` を追加し、下書きの宣言を公開できるようにしました。
+- `apple_release_version` を追加しました。手動リリース（`MANUAL`）の版を、承認後に公開できます。
+- `apple_list_builds` がアプリの版（例: 1.2.0）とプラットフォームも返すようにしました。使い道のない `iconAssetToken` は返しません。
+- `apple_list_versions` が、各版に割り当てられたビルドも返すようにしました。
+- `apple_list_review_submissions` が、各提出に含まれる項目とアプリの版も返すようにしました。空の下書きを見分けられます。
+
+### Google Play
+
+- `google_create_release` と `google_promote_release` で完了（`completed`）のリリースを作ると、同じトラックの以前の完了リリースを置き換えるようにしました。これまでは2件とも送り、Google に拒否されていました。下書きと停止中のリリース、段階公開中の完了リリースは残ります。
+- `google_get_track`・`google_create_release`・`google_promote_release` で、クローズドテストの独自トラック名を指定できるようにしました。
+- `google_create_release` で、オープンテストなど製品版以外のトラックの段階公開も指定できるようにしました（1.0.11 では入力エラーになっていました）。
+- `google_promote_release` で、同じトラックへの昇格を入力エラーにしました。
+- `google_update_iap` で通貨と価格の片方だけを渡すと、価格を変えずに成功していた問題を修正しました。今後は入力エラーになります。
+- 単発商品の `availability` を Google の定義に合わせました。存在しない `NOT_AVAILABLE` を除き、`NO_LONGER_AVAILABLE`・`AVAILABLE_IF_RELEASED`・`AVAILABLE_FOR_OFFERS_ONLY` を追加しました。
+- 単発商品の購入オプションは、`buy` と `rent` のどちらか一方だけを指定する必要があります。両方の指定と両方の省略は入力エラーになります。
+- `google_delete_image` と `google_delete_all_images` の `imageType` を、アップロードと同じ種類だけに限りました。
+- `google_create_subscription` が、Google 側で決まる `state` を送らないようにしました。`basePlans` に `state` を渡すと入力エラーになります（これまでは無視していました）。
+- レビュー取得の対象範囲（製品版・コメント付き・直近1週間）と、単発商品の購入オプションが下書きで作られることを、ツールの説明と README に反映しました。
+
+### その他
+
+- すべてのツールで、知らない引数を入力エラーにしました（価格や基本プランなど、入れ子の項目も含みます）。これまでは黙って無視し、指定が効いていないのに成功していました。
+- Google Play がアプリへの権限不足で拒否したとき、権限を付ける場所をエラーに添えるようにしました。
+- `app_release_checklist` の手順のうち、リリースノートを設定するツールと年齢区分の確認手順を直し、承認後の手動リリースを加えました。
+- `server.json` と `smithery.yaml` に Google OAuth の設定項目を加えました。
+- 依存ライブラリ（MCP SDK・google-auth-library など）を更新しました。
+
 ## 1.0.11 — 2026-12-12
 
 - `google_create_release` と `google_enroll_app_signing` の入力の相互制約が、MCP クライアントからの呼び出しでも検証されるようにしました。これまでは `status: inProgress` で `userFraction` を省略した場合、`draft` に `userFraction` を付けた場合、production 以外のトラックでの段階公開、新規登録で `pemCertificatePath` を省略した場合などがツール内部まで届いていました。今後は入力検証エラーとして拒否されます。
@@ -42,10 +82,6 @@
 
 
 Git のバージョン記録・コミット差分と既存の変更履歴をもとに、確認できた版ごとの変更点をまとめています。「Git 記録日」は公開日ではありません。番号の欠番だけから未確認のリリースは補っていません。
-
-## 未リリース
-
-- 必要な Bun の版を 1.4.5 以上に引き上げました（`package.json` の `engines`）。Docker イメージも Bun 1.4.5 を使います。Bun 1.4.4 以前を使っている場合は、更新前に Bun をアップグレードしてください。
 
 ## [1.0.4] — 2026-09-12
 

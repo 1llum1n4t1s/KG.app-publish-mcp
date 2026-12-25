@@ -81,7 +81,8 @@ function registerTools<C>(
 ): void {
   for (const tool of tools) {
     // 完全な ZodObject を渡す（.shape だと SDK が作り直し、superRefine の相互制約が MCP 経由で落ちる）。
-    target.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema }, async (args: any) => {
+    // strict: 知らない引数（綴り違い・未対応の指定）を黙って捨てると、効いていない指定が成功に見えるため入力エラーにする。
+    target.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema.strict() }, async (args: any) => {
       if (!client) {
         return {
           content: [{ type: 'text' as const, text: notConfiguredText }],
@@ -142,8 +143,9 @@ server.registerPrompt(
               '5. Use apple_update_version_localization to update whatsNew / release notes for each locale',
               '6. Use apple_assign_build to attach the build to the version',
               '7. Use apple_update_review_detail to set reviewer contact info and demo account if needed',
-              '8. Use apple_get_age_rating to verify age rating is correct',
+              '8. Use apple_get_app_info to get the appInfoId, then apple_get_age_rating to verify age rating is correct; answer frequency and true/false questions that are still null (e.g. socialMedia) with apple_update_age_rating, because Apple can reject the submission for them; kidsAgeBand, the rating overrides, the GRAC number and the info URL are optional and may stay null',
               '9. Use apple_submit_for_review to submit for App Review; pass submissionId for an existing prepared submission (all its items are submitted). If a submit response fails, check its state and reuse the same submissionId.',
+              '10. If the version uses releaseType MANUAL, it stays unpublished after approval: once apple_list_versions shows PENDING_DEVELOPER_RELEASE, confirm with me and use apple_release_version',
               '',
             ].join('\n') : '',
             platform === 'android' || platform === 'both' ? [
@@ -151,9 +153,9 @@ server.registerPrompt(
               '1. Use google_create_edit to start an edit session',
               '2. Use google_get_details to verify app details are current',
               '3. Use google_list_listings to check store listings across languages',
-              '4. Use google_update_listing to update descriptions / release notes for each language',
+              '4. Use google_update_listing to update titles / descriptions for each language if needed',
               '5. Use google_upload_bundle to upload the .aab if not already uploaded',
-              '6. Use google_create_release with explicit status=completed for a full rollout, or status=inProgress plus userFraction for a staged production rollout; draft only saves an unpublished release',
+              '6. Use google_create_release with releaseNotes for each language and explicit status=completed for a full rollout, or status=inProgress plus userFraction for a staged production rollout; draft only saves an unpublished release',
               '7. Use google_validate_edit to check for errors before committing',
               '8. Use google_commit_edit to commit the edit, then report publication only if the release status is completed or inProgress (draft remains unpublished)',
               '',
@@ -318,7 +320,7 @@ export function createSandboxServer() {
 
   // Smithery のスキャン用に、全ツールを固定応答 'sandbox' で登録する（順序は Apple → Google）
   for (const tool of [...appleTools, ...googleTools]) {
-    sandbox.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema }, async () => {
+    sandbox.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema.strict() }, async () => {
       return { content: [{ type: 'text' as const, text: 'sandbox' }] };
     });
   }

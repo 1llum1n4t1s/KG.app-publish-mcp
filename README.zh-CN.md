@@ -24,7 +24,7 @@
 
 ## 功能特性
 
-### Apple App Store Connect（77 个工具）
+### Apple App Store Connect（78 个工具）
 | 类别 | 工具 |
 |----------|-------|
 | 应用管理 | `apple_list_apps`, `apple_get_app`, `apple_get_app_info`, `apple_update_category` |
@@ -37,7 +37,7 @@
 | 构建版本 | `apple_list_builds`, `apple_assign_build` |
 | 年龄分级 | `apple_get_age_rating`, `apple_update_age_rating` |
 | 审核信息 | `apple_get_review_detail`, `apple_update_review_detail` |
-| 提交 | `apple_list_review_submissions`, `apple_submit_for_review`, `apple_cancel_submission` |
+| 提交 | `apple_list_review_submissions`, `apple_submit_for_review`, `apple_cancel_submission`, `apple_release_version` |
 | 定价 | `apple_get_pricing`, `apple_get_app_price_points`, `apple_set_price`, `apple_list_availability` |
 | 用户评论 | `apple_list_reviews`, `apple_respond_to_review` |
 | 证书 | `apple_list_certificates`, `apple_create_certificate`, `apple_revoke_certificate` |
@@ -70,9 +70,9 @@
 | 订阅 | `google_list_subscriptions`, `google_get_subscription`, `google_create_subscription`, `google_archive_subscription`, `google_activate_subscription_base_plan`, `google_deactivate_subscription_base_plan` |
 | 一次性商品² | `google_list_one_time_products`, `google_get_one_time_product`, `google_create_one_time_product`, `google_update_one_time_product`, `google_delete_one_time_product`, `google_activate_purchase_option`, `google_deactivate_purchase_option` |
 
-¹ 如果 Play Console 中能看到评论，但 `google_list_reviews` 对该应用返回空数组，请先检查所关联的服务账号是否拥有 **“回复评价”** 账号权限（Play Console → 用户和权限）——缺少该权限时 API 不会返回明确的错误，只会返回空结果。另外请注意，该接口只会返回近期的评论；可使用 `pageToken` 翻页获取更多评论。
+¹ `google_list_reviews` 只返回正式版（production）中带有评论内容、且在最近一周内创建或修改的评价；`pageToken` 仅用于在此范围内翻页。更早的评价请从 Play Console 下载 CSV。如果符合条件的评价没有出现，请检查所关联的服务账号是否拥有 **“回复评价”** 账号权限（Play Console → 用户和权限）。
 
-² 一次性商品（`monetization.onetimeproducts`）是 Google Play 较新的购买模型，适用于买断/租赁类商品，有别于旧版的 `inappproducts` API。`google_create_one_time_product` 会拒绝已存在的商品 ID；更新请使用 `google_update_one_time_product`。购买选项默认以启用状态创建；如需下架而不删除商品，请使用 `google_deactivate_purchase_option`。
+² 一次性商品（`monetization.onetimeproducts`）是 Google Play 较新的购买模型，适用于买断/租赁类商品，有别于旧版的 `inappproducts` API。`google_create_one_time_product` 会拒绝已存在的商品 ID；更新请使用 `google_update_one_time_product`。购买选项以草稿状态创建，使用 `google_activate_purchase_option` 后才会开始销售；如需下架而不删除商品，请使用 `google_deactivate_purchase_option`。
 
 ³ Play 应用签名工具仅支持使用自托管 Google Cloud KMS 密钥的企业应用。标准的 Google 托管签名注册和密钥轮换仍需在 Play Console 中操作。
 
@@ -181,6 +181,7 @@ bun x --bun @kagayoi/app-publish-mcp@latest auth google
 6. apple_assign_build → 将构建版本关联到该版本
 7. apple_update_review_detail → 设置审核联系人信息
 8. apple_submit_for_review → 提交！
+9. apple_release_version → 若为手动发布（MANUAL），在审核通过后发布应用
 ```
 
 如果你已经在 App Store Connect 中准备好了审核提交（例如应用版本连同订阅），

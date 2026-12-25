@@ -24,7 +24,7 @@ Utilisez ce MCP lorsque vous devez :
 
 ## Fonctionnalités
 
-### Apple App Store Connect (77 outils)
+### Apple App Store Connect (78 outils)
 | Catégorie | Outils |
 |----------|-------|
 | Gestion des apps | `apple_list_apps`, `apple_get_app`, `apple_get_app_info`, `apple_update_category` |
@@ -37,7 +37,7 @@ Utilisez ce MCP lorsque vous devez :
 | Builds | `apple_list_builds`, `apple_assign_build` |
 | Classification par âge | `apple_get_age_rating`, `apple_update_age_rating` |
 | Informations de validation | `apple_get_review_detail`, `apple_update_review_detail` |
-| Soumission | `apple_list_review_submissions`, `apple_submit_for_review`, `apple_cancel_submission` |
+| Soumission | `apple_list_review_submissions`, `apple_submit_for_review`, `apple_cancel_submission`, `apple_release_version` |
 | Tarification | `apple_get_pricing`, `apple_get_app_price_points`, `apple_set_price`, `apple_list_availability` |
 | Avis clients | `apple_list_reviews`, `apple_respond_to_review` |
 | Certificats | `apple_list_certificates`, `apple_create_certificate`, `apple_revoke_certificate` |
@@ -70,9 +70,9 @@ Utilisez ce MCP lorsque vous devez :
 | Abonnements | `google_list_subscriptions`, `google_get_subscription`, `google_create_subscription`, `google_archive_subscription`, `google_activate_subscription_base_plan`, `google_deactivate_subscription_base_plan` |
 | Produits ponctuels² | `google_list_one_time_products`, `google_get_one_time_product`, `google_create_one_time_product`, `google_update_one_time_product`, `google_delete_one_time_product`, `google_activate_purchase_option`, `google_deactivate_purchase_option` |
 
-¹ Si `google_list_reviews` renvoie un tableau vide pour une application dont des avis sont visibles dans Play Console, vérifiez d'abord que le compte de service associé dispose de l'autorisation de compte **« Répondre aux avis »** (Play Console → Utilisateurs et autorisations) : l'API ne renvoie pas d'erreur distincte en cas d'autorisation manquante, elle ne renvoie simplement aucun résultat. Notez également que ce point d'accès ne fournit que les avis récents ; utilisez `pageToken` pour parcourir les suivants.
+¹ `google_list_reviews` ne renvoie que les avis sur les versions de production qui comportent un commentaire et ont été créés ou modifiés au cours de la dernière semaine ; `pageToken` parcourt les pages de cet intervalle. Les avis plus anciens peuvent être téléchargés au format CSV depuis Play Console. Si un avis remplissant ces conditions est absent, vérifiez que le compte de service associé dispose de l'autorisation de compte **« Répondre aux avis »** (Play Console → Utilisateurs et autorisations).
 
-² Les produits ponctuels (`monetization.onetimeproducts`) constituent le nouveau modèle d'achat de Google Play pour les articles à acheter ou à louer, distinct de l'ancienne API `inappproducts`. `google_create_one_time_product` rejette les identifiants de produit existants ; utilisez `google_update_one_time_product` pour les mises à jour. Les options d'achat sont créées actives par défaut ; utilisez `google_deactivate_purchase_option` pour retirer une option sans supprimer le produit.
+² Les produits ponctuels (`monetization.onetimeproducts`) constituent le nouveau modèle d'achat de Google Play pour les articles à acheter ou à louer, distinct de l'ancienne API `inappproducts`. `google_create_one_time_product` rejette les identifiants de produit existants ; utilisez `google_update_one_time_product` pour les mises à jour. Les options d'achat sont créées à l'état de brouillon ; utilisez `google_activate_purchase_option` pour les mettre en vente et `google_deactivate_purchase_option` pour retirer une option sans supprimer le produit.
 
 ³ Les outils Play App Signing ne prennent en charge que les applications d'entreprise utilisant des clés Google Cloud KMS auto-hébergées. L'inscription et la rotation de la signature gérée par Google restent des opérations de Play Console.
 
@@ -183,6 +183,7 @@ Code ; supprimez les entrées d'une plateforme ou d'une méthode d'authentificat
 6. apple_assign_build → associer le build à la version
 7. apple_update_review_detail → renseigner les coordonnées du contact pour la validation
 8. apple_submit_for_review → soumettre !
+9. apple_release_version → avec releaseType MANUAL, publier l'app une fois approuvée
 ```
 
 Si vous avez déjà préparé une soumission pour validation dans App Store Connect (par exemple,
