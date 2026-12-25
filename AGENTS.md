@@ -16,6 +16,7 @@
 - 製品は Bun だけで動く（`bun x --bun @kagayoi/app-publish-mcp@latest`、shebang は `#!/usr/bin/env bun`）。Node.js と `npx` は対象外。依存の正本はコミット済みの `bun.lock` で、`package-lock.json` は管理しない。`package.json` の `engines`（`bun >=1.4.5`）を保ち、CI の固定版 Bun（1.4.5）と合わせる。ソースは厳格な ESM の TypeScript で、`dist/` は追跡しない。
 - stdout は MCP のプロトコル専用。起動時や診断のメッセージは stderr へ出す（stdout を汚すとクライアントが壊れるため）。
 - ツールは `ToolDef` として足し、`appleTools` か `googleTools` に入れる。登録・JSON 整形・エラー変換は `src/index.ts` に任せる。
+- ツールの入力では、入れ子のオブジェクトを `z.strictObject` にする（知らない引数を黙って捨てないため。最上位は `src/index.ts` が strict にする）。Apple の一覧ツールには `pageFields` と `pageParams` を使う（`cursor` の扱いを揃え、JWT を応答内の URL へ送らないため）。
 - 認証情報の優先順位と部分設定の挙動（DESIGN 参照）を保つ。`.p8`・サービスアカウントの JSON・OAuth トークン・認証値はコミットしない。
 - 利用者に見える変更では README と公開メタデータ、9言語の README とロケール辞書を同じ変更でそろえる。詳しくは [docs/agents/documentation-sync.md](docs/agents/documentation-sync.md) を読む。
 
