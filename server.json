@@ -44,6 +44,34 @@
           "isRequired": false,
           "format": "string",
           "isSecret": false
+        },
+        {
+          "name": "GOOGLE_CLIENT_ID",
+          "description": "Google OAuth client ID (alternative to the service account)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "GOOGLE_CLIENT_SECRET",
+          "description": "Google OAuth client secret",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        },
+        {
+          "name": "GOOGLE_REFRESH_TOKEN",
+          "description": "Google OAuth refresh token",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        },
+        {
+          "name": "APP_PUBLISH_MCP_LANGUAGE",
+          "description": "Language of startup and sign-in messages, e.g. en or ja",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
         }
       ]
     }

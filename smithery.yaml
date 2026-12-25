@@ -16,10 +16,19 @@ startCommand:
         description: Path to Apple AuthKey .p8 file
       appleVendorNumber:
         type: string
-        description: Apple vendor number for sales/finance reports (optional)
+        description: Apple vendor number (optional; only shown as set in app-publish://config, no tool uses it yet)
       googleServiceAccountPath:
         type: string
         description: Path to Google Play service account JSON key file
+      googleClientId:
+        type: string
+        description: Google OAuth client ID (alternative to the service account)
+      googleClientSecret:
+        type: string
+        description: Google OAuth client secret
+      googleRefreshToken:
+        type: string
+        description: Google OAuth refresh token
   commandFunction:
     |-
-    config => ({ command: 'bun', args: ['x', '--bun', '@kagayoi/app-publish-mcp@latest'], env: { APPLE_KEY_ID: config.appleKeyId || '', APPLE_ISSUER_ID: config.appleIssuerId || '', APPLE_P8_PATH: config.appleP8Path || '', APPLE_VENDOR_NUMBER: config.appleVendorNumber || '', GOOGLE_SERVICE_ACCOUNT_PATH: config.googleServiceAccountPath || '' } })
+    config => ({ command: 'bun', args: ['x', '--bun', '@kagayoi/app-publish-mcp@latest'], env: { APPLE_KEY_ID: config.appleKeyId || '', APPLE_ISSUER_ID: config.appleIssuerId || '', APPLE_P8_PATH: config.appleP8Path || '', APPLE_VENDOR_NUMBER: config.appleVendorNumber || '', GOOGLE_SERVICE_ACCOUNT_PATH: config.googleServiceAccountPath || '', GOOGLE_CLIENT_ID: config.googleClientId || '', GOOGLE_CLIENT_SECRET: config.googleClientSecret || '', GOOGLE_REFRESH_TOKEN: config.googleRefreshToken || '' } })
